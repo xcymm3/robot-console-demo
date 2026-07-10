@@ -4,27 +4,13 @@
 
 这个项目不是机器人底层控制系统，而是一个前端业务 Demo：它用独立业务项目验证 Tres-Insight 组件库在机器人上位机场景中的可复用性，重点展示任务下发、遥测状态、3D 可视化、障碍物告警和绕障重规划闭环。
 
-## 演示占位
+## 界面预览
 
-后续可以把下面的占位块替换成截图或 GIF。
+![上位机主界面总览](docs/images/console-overview.png)
 
-```text
-[截图占位 1] 上位机主界面总览
-建议替换为：docs/images/console-overview.png
-展示内容：中间 3D 场景/右侧状态面板/底部任务、路径、告警和传感器区域
-```
+![避障闭环演示](docs/images/avoidance-flow.gif)
 
-```text
-[GIF 占位 2] 避障闭环演示
-建议替换为：docs/images/avoidance-flow.gif
-展示内容：前往 A 点 -> 检测障碍物 -> 停车告警 -> 生成绕障路线 -> 到达目标
-```
-
-```text
-[截图占位 3] 组件库集成说明
-建议替换为：docs/images/tres-insight-integration.png
-展示内容：RobotViewport + RobotModelViewer + SensorField 的组合渲染效果
-```
+![Tres-Insight 组件集成效果](docs/images/tres-insight-integration.gif)
 
 ## 项目定位
 
@@ -180,27 +166,6 @@ http://localhost:5176/
 
 ```bash
 npm run build
-```
-
-## 演示建议
-
-面试演示时建议按这个顺序操作：
-
-1. 打开页面，说明这是独立业务上位机项目。
-2. 说明 3D 场景由 Tres-Insight 组件库渲染。
-3. 点击“前往 A 点”或“前往 B 点”。
-4. 观察 AMR 移动、路径、速度、电量和传感器状态变化。
-5. 等待障碍物告警出现，说明 mock WebSocket 推送了感知事件。
-6. 点击“生成绕障路线”。
-7. 观察 AMR 沿新路径继续移动并到达目标。
-8. 点击“回到起点”，展示完整任务闭环。
-
-## 简历描述参考
-
-```text
-Robot Console Demo：基于 Tres-Insight 实现的 AMR 巡检避障上位机原型。
-使用 Vue3 + TypeScript + TresJS 构建机器人 3D 可视化界面，模拟任务下发、遥测数据流、障碍物告警、安全停车和绕障重规划流程。
-通过独立业务项目验证组件库的可复用性，将 3D 渲染能力与业务状态机、mock WebSocket 和交互流程解耦。
 ```
 
 ## 后续可扩展方向
