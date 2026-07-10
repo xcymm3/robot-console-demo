@@ -4,13 +4,11 @@
 
 这个项目不是机器人底层控制系统，而是一个前端业务 Demo：它用独立业务项目验证 Tres-Insight 组件库在机器人上位机场景中的可复用性，重点展示任务下发、遥测状态、3D 可视化、障碍物告警和绕障重规划闭环。
 
-## 界面预览
+## 界面总览
+
+主界面按真实上位机的使用习惯组织：中间是 3D 地图和机器人状态，右侧展示当前机器人遥测与任务状态，底部集中展示路径、告警和传感器信息。
 
 ![上位机主界面总览](docs/images/console-overview.png)
-
-![避障闭环演示](docs/images/avoidance-flow.gif)
-
-![Tres-Insight 组件集成效果](docs/images/tres-insight-integration.gif)
 
 ## 项目定位
 
@@ -50,6 +48,10 @@ AMR 初始待命
   -> AMR 沿新路径继续移动并到达目标点
   -> 用户可下发“回到起点”
 ```
+
+下面的动图展示了核心闭环：用户下发前往目标点任务后，机器人在路径上检测到障碍物并停车，上位机展示告警，随后用户触发绕障重规划，机器人沿新路径继续前进。
+
+![避障闭环演示](docs/images/avoidance-flow.gif)
 
 ## 当前功能
 
@@ -129,6 +131,10 @@ Tres-Insight 的职责是：
 - 渲染传感器范围
 - 渲染路径、障碍物和安全包络
 - 抛出部件、障碍物等 3D 点击事件
+
+Demo 侧只把业务状态转换为组件配置，3D 场景本身由 `RobotViewport`、`RobotModelViewer` 和 `SensorField` 组合渲染，便于说明组件库和业务项目的边界。
+
+![Tres-Insight 组件集成效果](docs/images/tres-insight-integration.gif)
 
 ## 障碍物与绕障说明
 
