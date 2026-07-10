@@ -1,0 +1,1031 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  Activity,
+  AlertTriangle,
+  Battery,
+  CheckCircle2,
+  CircleDot,
+  ClipboardList,
+  Gauge,
+  Languages,
+  MapPin,
+  Navigation,
+  Pause,
+  Play,
+  Radio,
+  Radar,
+  Route,
+  Signal,
+  Thermometer,
+  Wifi,
+  Zap,
+} from 'lucide-vue-next'
+import {
+  RobotModelViewer,
+  RobotViewport,
+  SensorField,
+  type RobotPartStatus,
+} from '@tres-insight/core'
+import {
+  createRobotModelConfig,
+  createRobotSceneConfig,
+  createSensorFieldConfig,
+  getRobotLidarPartStatus,
+} from './adapters/tresInsightScene'
+import MapTargetMarkers from './components/MapTargetMarkers.vue'
+import { patrolTargets } from './data/mapLayout'
+import { useConsoleI18n } from './i18n/consoleI18n'
+import { useRobotFleetStore } from './stores/robotFleet'
+import type {
+  AlertLevel,
+  ObstacleSource,
+  RobotObstacleAlert,
+  RobotTaskPriority,
+  RobotTaskType,
+} from './types/robot'
+
+interface RobotPartClickPayload {
+  partId: string
+  status: RobotPartStatus
+  nativeEvent: unknown
+}
+
+interface ObstacleClickPayload {
+  obstacle: {
+    id: string
+  }
+  nativeEvent: unknown
+}
+
+interface PartMetadata {
+  label: string
+  subsystem: string
+  description: string
+}
+
+interface TaskPreset {
+  id: string
+  type: RobotTaskType
+  title: string
+  target: string
+  defaultPriority: RobotTaskPriority
+  description: string
+}
+
+type CommandFeedbackState = 'idle' | 'success' | 'error'
+
+interface CommandFeedback {
+  state: CommandFeedbackState
+  message: string
+}
+
+const taskPresets: TaskPreset[] = [
+  {
+    id: 'point-a',
+    type: 'move',
+    title: 'Go to Point A',
+    target: 'Point A',
+    defaultPriority: 'normal',
+    description: 'Dispatch AMR to inspection point A',
+  },
+  {
+    id: 'point-b',
+    type: 'move',
+    title: 'Go to Point B',
+    target: 'Point B',
+    defaultPriority: 'normal',
+    description: 'Dispatch AMR to inspection point B',
+  },
+  {
+    id: 'start-point',
+    type: 'return',
+    title: 'Return to Start',
+    target: 'Start point',
+    defaultPriority: 'normal',
+    description: 'Dispatch AMR back to start point',
+  },
+]
+
+const partMetadata: Record<string, PartMetadata> = {
+  base: {
+    label: 'Base chassis',
+    subsystem: 'Mobility',
+    description: 'Primary load-bearing chassis and drive controller bay.',
+  },
+  body: {
+    label: 'Compute body',
+    subsystem: 'Control',
+    description: 'Main compute enclosure, power routing, and control electronics.',
+  },
+  head: {
+    label: 'Sensor head',
+    subsystem: 'Perception',
+    description: 'Forward perception mount and orientation reference.',
+  },
+  lidar: {
+    label: 'Front LiDAR',
+    subsystem: 'Perception',
+    description: 'Long range scan source used for obstacle detection and local mapping.',
+  },
+  mast: {
+    label: 'Sensor mast',
+    subsystem: 'Structure',
+    description: 'Rigid mount for elevated perception components.',
+  },
+  bumper: {
+    label: 'Front bumper',
+    subsystem: 'Mobility',
+    description: 'Low front collision buffer and short-range contact guard.',
+  },
+  pelvis: {
+    label: 'Pelvis module',
+    subsystem: 'Mobility',
+    description: 'Central hip module linking the torso and wheel legs.',
+  },
+  chest: {
+    label: 'Chest sensor plate',
+    subsystem: 'Perception',
+    description: 'Forward sensor plate for chest-mounted perception modules.',
+  },
+  'left-wheel': {
+    label: 'Left drive wheel',
+    subsystem: 'Mobility',
+    description: 'Left-side drive wheel and encoder feedback point.',
+  },
+  'right-wheel': {
+    label: 'Right drive wheel',
+    subsystem: 'Mobility',
+    description: 'Right-side drive wheel and encoder feedback point.',
+  },
+  'rear-left-wheel': {
+    label: 'Rear left drive wheel',
+    subsystem: 'Mobility',
+    description: 'Rear-left drive wheel and odometry feedback point.',
+  },
+  'rear-right-wheel': {
+    label: 'Rear right drive wheel',
+    subsystem: 'Mobility',
+    description: 'Rear-right drive wheel and odometry feedback point.',
+  },
+  'left-arm': {
+    label: 'Left arm',
+    subsystem: 'Payload',
+    description: 'Left upper arm used for gesture and payload assistance.',
+  },
+  'right-arm': {
+    label: 'Right arm',
+    subsystem: 'Payload',
+    description: 'Right upper arm used for gesture and payload assistance.',
+  },
+  'left-forearm': {
+    label: 'Left forearm',
+    subsystem: 'Payload',
+    description: 'Left lower arm for close-range payload interaction.',
+  },
+  'right-forearm': {
+    label: 'Right forearm',
+    subsystem: 'Payload',
+    description: 'Right lower arm for close-range payload interaction.',
+  },
+  'left-leg': {
+    label: 'Left wheel leg',
+    subsystem: 'Mobility',
+    description: 'Left support leg ending in a drive wheel.',
+  },
+  'right-leg': {
+    label: 'Right wheel leg',
+    subsystem: 'Mobility',
+    description: 'Right support leg ending in a drive wheel.',
+  },
+  'front-left-leg': {
+    label: 'Front left wheel leg',
+    subsystem: 'Mobility',
+    description: 'Front-left quadruped support leg ending in a wheel.',
+  },
+  'front-right-leg': {
+    label: 'Front right wheel leg',
+    subsystem: 'Mobility',
+    description: 'Front-right quadruped support leg ending in a wheel.',
+  },
+  'rear-left-leg': {
+    label: 'Rear left wheel leg',
+    subsystem: 'Mobility',
+    description: 'Rear-left quadruped support leg ending in a wheel.',
+  },
+  'rear-right-leg': {
+    label: 'Rear right wheel leg',
+    subsystem: 'Mobility',
+    description: 'Rear-right quadruped support leg ending in a wheel.',
+  },
+  tail: {
+    label: 'Rear antenna',
+    subsystem: 'Perception',
+    description: 'Rear mounted antenna and orientation marker.',
+  },
+  model: {
+    label: 'Robot model',
+    subsystem: 'Asset',
+    description: 'Imported or procedural robot model root.',
+  },
+}
+
+const fleet = useRobotFleetStore()
+const {
+  selectedRobot,
+  selectedRobotInitials,
+  selectedRobotSensors: sensorStatuses,
+  selectedRobotCommandLog,
+  selectedRobotObstacles: obstacleAlerts,
+  taskSteps,
+  pathPlan,
+  connectionState,
+  messageCount,
+  connectTelemetry,
+  disconnectTelemetry,
+  dispatchTask,
+  pauseTask,
+  resumeTask,
+  returnToDock,
+  reroutePath,
+} = fleet
+const {
+  languageButtonLabel,
+  t,
+  text,
+  toggleLocale,
+} = useConsoleI18n()
+
+const selectedPartId = ref('')
+const selectedPartStatus = ref<RobotPartStatus>('normal')
+const selectedObstacleId = ref('')
+const selectedTaskPresetId = ref(taskPresets[0].id)
+const commandFeedback = ref<CommandFeedback>({
+  state: 'idle',
+  message: '',
+})
+const alertFeedback = ref<CommandFeedback>({
+  state: 'idle',
+  message: '',
+})
+
+onMounted(() => {
+  connectTelemetry()
+})
+
+onBeforeUnmount(() => {
+  disconnectTelemetry()
+})
+
+watch(
+  () => selectedRobot.value.id,
+  () => {
+    selectedPartId.value = ''
+    selectedPartStatus.value = 'normal'
+    selectedObstacleId.value = ''
+    commandFeedback.value = { state: 'idle', message: '' }
+    alertFeedback.value = { state: 'idle', message: '' }
+  },
+)
+
+watch(
+  () => obstacleAlerts.value.map((alert) => alert.id).join('|'),
+  () => {
+    if (selectedObstacleId.value && !obstacleAlerts.value.some((alert) => alert.id === selectedObstacleId.value)) {
+      selectedObstacleId.value = ''
+    }
+  },
+)
+
+const taskProgress = computed(() => selectedRobot.value.taskProgress)
+
+const selectedTaskPreset = computed(() => (
+  taskPresets.find((preset) => preset.id === selectedTaskPresetId.value) ?? taskPresets[0]
+))
+
+const latestCommandLabel = computed(() => selectedRobotCommandLog.value[0]?.label ?? 'No command yet')
+
+const canControlSelectedRobot = computed(() => (
+  connectionState.value === 'live' && selectedRobot.value.status !== 'offline'
+))
+
+const canDispatchTask = computed(() => (
+  canControlSelectedRobot.value && ['idle', 'arrived'].includes(selectedRobot.value.runState)
+))
+
+const canPauseTask = computed(() => (
+  canControlSelectedRobot.value
+  && ['moving', 'rerouting'].includes(selectedRobot.value.runState)
+))
+
+const canResumeTask = computed(() => (
+  canControlSelectedRobot.value && selectedRobot.value.runState === 'paused'
+))
+
+const canRerouteSelectedRobot = computed(() => (
+  canControlSelectedRobot.value
+  && selectedRobot.value.runState === 'blocked'
+  && activeAlertCount.value > 0
+))
+
+const commandLogItems = computed(() => selectedRobotCommandLog.value.slice(0, 3))
+
+const activeAlertCount = computed(() => (
+  obstacleAlerts.value.filter((alert) => alert.level === 'warning' || alert.level === 'danger').length
+))
+
+const activeWaypointIndex = computed(() => {
+  const nextIndex = pathPlan.value.waypoints.findIndex((waypoint) => !waypoint.reached)
+
+  return nextIndex === -1 ? Math.max(pathPlan.value.waypoints.length - 1, 0) : nextIndex
+})
+
+const selectedPartDetail = computed(() => {
+  if (!selectedPartId.value) return undefined
+
+  const metadata = partMetadata[selectedPartId.value] ?? {
+    label: selectedPartId.value,
+    subsystem: 'Robot component',
+    description: 'Runtime-selected component from the 3D robot model.',
+  }
+
+  return {
+    ...metadata,
+    id: selectedPartId.value,
+    status: selectedPartStatus.value,
+    telemetry: getPartTelemetry(selectedPartId.value),
+  }
+})
+
+const selectedObstacleDetail = computed<RobotObstacleAlert | undefined>(() => {
+  if (!selectedObstacleId.value) return undefined
+
+  return obstacleAlerts.value.find((alert) => alert.id === selectedObstacleId.value)
+})
+
+const sceneConfig = computed(() => createRobotSceneConfig())
+
+const lidarPartStatus = computed<RobotPartStatus | undefined>(() => getRobotLidarPartStatus(selectedRobot.value))
+
+const robotConfig = computed(() => createRobotModelConfig({
+  robot: selectedRobot.value,
+  selectedPartId: selectedPartId.value,
+  lidarPartStatus: lidarPartStatus.value,
+}))
+
+const sensorFieldConfig = computed(() => createSensorFieldConfig({
+  robot: selectedRobot.value,
+  sensors: sensorStatuses.value,
+  obstacles: obstacleAlerts.value,
+  path: selectedRobot.value.path,
+}))
+
+const activeTargetName = computed(() => selectedRobot.value.currentTask?.target ?? selectedTaskPreset.value.target)
+
+function getBatteryClass(value: number) {
+  if (value <= 25) return 'is-critical'
+  if (value <= 50) return 'is-warning'
+  return 'is-good'
+}
+
+function toPercent(value: number, max: number) {
+  return `${Math.min(Math.round((value / max) * 100), 100)}%`
+}
+
+function connectionText(state: typeof connectionState.value) {
+  const labels = {
+    connecting: 'Connecting',
+    live: 'Live',
+    reconnecting: 'Reconnecting',
+  }
+
+  return text(labels[state])
+}
+
+function statusText(status: string) {
+  const labels: Record<string, string> = {
+    online: 'Online',
+    warning: 'Warning',
+    offline: 'Offline',
+    normal: 'Normal',
+    error: 'Error',
+  }
+
+  return text(labels[status] ?? status)
+}
+
+function runStateText(state: string) {
+  const labels: Record<string, string> = {
+    idle: 'Idle',
+    planning: 'Planning',
+    moving: 'Moving',
+    executing: 'Executing',
+    paused: 'Paused',
+    blocked: 'Blocked',
+    rerouting: 'Rerouting',
+    arrived: 'Arrived',
+    returning: 'Returning',
+    charging: 'Charging',
+    offline: 'Offline',
+  }
+
+  return text(labels[state] ?? state)
+}
+
+function handleDispatchTask(presetId = selectedTaskPresetId.value) {
+  selectedTaskPresetId.value = presetId
+  const preset = taskPresets.find((item) => item.id === presetId) ?? selectedTaskPreset.value
+
+  if (preset.target === 'Start point') {
+    applyCommandResult(returnToDock(), 'Return command accepted')
+    return
+  }
+
+  const result = dispatchTask({
+    type: preset.type,
+    title: preset.title,
+    target: preset.target,
+    priority: preset.defaultPriority,
+  })
+
+  applyCommandResult(result, 'Task dispatched')
+}
+
+function canUseTaskPreset(preset: TaskPreset) {
+  return canDispatchTask.value && selectedRobot.value.location !== preset.target
+}
+
+function handlePauseTask() {
+  applyCommandResult(pauseTask(), 'Task paused')
+}
+
+function handleResumeTask() {
+  applyCommandResult(resumeTask(), 'Task resumed')
+}
+
+function applyCommandResult(result: { ok: boolean, reason?: string }, successMessage: string) {
+  commandFeedback.value = result.ok
+    ? { state: 'success', message: successMessage }
+    : { state: 'error', message: result.reason ?? 'Command rejected' }
+}
+
+function handleAlertReroute() {
+  if (!canRerouteSelectedRobot.value) {
+    alertFeedback.value = { state: 'error', message: 'No blocked route to reroute' }
+    return
+  }
+
+  const result = reroutePath()
+
+  applyCommandResult(result, 'Reroute plan generated')
+  alertFeedback.value = result.ok
+    ? { state: 'success', message: 'Reroute plan generated' }
+    : { state: 'error', message: result.reason ?? 'Command rejected' }
+}
+
+function formatCommandTime(at: number) {
+  return new Intl.DateTimeFormat('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(new Date(at))
+}
+
+function selectObstacle(alertId: string) {
+  selectedObstacleId.value = alertId
+  selectedPartId.value = ''
+  selectedPartStatus.value = 'normal'
+}
+
+function handleObstacleClick(event: ObstacleClickPayload) {
+  selectObstacle(event.obstacle.id)
+}
+
+function handleRobotPartClick(event: RobotPartClickPayload) {
+  selectedObstacleId.value = ''
+  selectedPartId.value = event.partId
+  selectedPartStatus.value = event.status
+}
+
+function handleViewportClick(event: MouseEvent) {
+  if (!(event.target instanceof HTMLCanvasElement)) return
+
+  const rect = event.target.getBoundingClientRect()
+  const x = (event.clientX - rect.left) / rect.width
+  const y = (event.clientY - rect.top) / rect.height
+  const partId = inferPartFromViewportPoint(x, y)
+
+  if (!partId) return
+
+  selectedObstacleId.value = ''
+  selectedPartId.value = partId
+  selectedPartStatus.value = getPartStatus(partId)
+}
+
+function alertLevelText(level: AlertLevel) {
+  const labels: Record<AlertLevel, string> = {
+    normal: 'Normal',
+    warning: 'Warning',
+    danger: 'Danger',
+  }
+
+  return text(labels[level])
+}
+
+function isRerouteAlert(alert: RobotObstacleAlert) {
+  return alert.level === 'warning' || alert.level === 'danger'
+}
+
+function obstacleSourceText(source: ObstacleSource) {
+  const labels: Record<ObstacleSource, string> = {
+    mockTelemetry: 'Mock telemetry',
+    safetySystem: 'Safety system',
+    operator: 'Operator input',
+  }
+
+  return text(labels[source])
+}
+
+function formatObstaclePosition(alert: RobotObstacleAlert) {
+  if (!alert.position) return '--'
+
+  return `X ${alert.position[0].toFixed(2)} / Z ${alert.position[2].toFixed(2)}`
+}
+
+function inferPartFromViewportPoint(x: number, y: number) {
+  if (x < 0.36 || x > 0.64 || y < 0.32 || y > 0.74) return ''
+  if (y < 0.44) return 'lidar'
+  if (y < 0.53) return 'head'
+  if (y < 0.63) return 'body'
+  if (x < 0.47) return 'left-wheel'
+  if (x > 0.53) return 'right-wheel'
+  return 'base'
+}
+
+function getPartStatus(partId: string): RobotPartStatus {
+  if (partId === 'lidar') return lidarPartStatus.value ?? 'normal'
+  if (selectedRobot.value.status === 'offline') return 'offline'
+  if (selectedRobot.value.status === 'warning' && (partId === 'body' || partId === 'base')) return 'warning'
+  return 'normal'
+}
+
+function getPartTelemetry(partId: string) {
+  if (partId === 'lidar') {
+    const lidar = sensorStatuses.value.find((sensor) => sensor.id === 'front-lidar')
+
+    return lidar ? `${text(lidar.value)} · ${statusText(lidar.health)}` : text('No sensor telemetry')
+  }
+
+  if (partId === 'head') {
+    const camera = sensorStatuses.value.find((sensor) => sensor.id === 'front-camera')
+
+    return camera ? `${text(camera.value)} · ${statusText(camera.health)}` : text('No camera telemetry')
+  }
+
+  if (
+    partId === 'left-wheel'
+    || partId === 'right-wheel'
+    || partId === 'rear-left-wheel'
+    || partId === 'rear-right-wheel'
+    || partId === 'left-leg'
+    || partId === 'right-leg'
+    || partId === 'front-left-leg'
+    || partId === 'front-right-leg'
+    || partId === 'rear-left-leg'
+    || partId === 'rear-right-leg'
+    || partId === 'base'
+  ) {
+    return `${selectedRobot.value.speed.toFixed(2)} ${t('speedUnit')} · ${text(selectedRobot.value.mode)}`
+  }
+
+  if (partId === 'body' || partId === 'chest' || partId === 'pelvis') {
+    return `${selectedRobot.value.temperature} C · ${selectedRobot.value.battery}% ${t('battery')}`
+  }
+
+  return `${statusText(selectedRobot.value.status)} · ${text(selectedRobot.value.lastSeen)}`
+}
+</script>
+
+<template>
+  <main class="console-shell">
+    <header class="console-header">
+      <div>
+        <p class="eyebrow">{{ t('appEyebrow') }}</p>
+        <h1>{{ t('appTitle') }}</h1>
+      </div>
+      <div class="header-actions">
+        <button
+          class="language-toggle"
+          type="button"
+          :title="t('switchLanguage')"
+          :aria-label="t('switchLanguage')"
+          @click="toggleLocale"
+        >
+          <Languages :size="16" />
+          <span>{{ languageButtonLabel }}</span>
+        </button>
+        <span :class="['status-chip', 'stream-chip', `is-${connectionState}`]">
+          <Radio :size="15" />
+          {{ t('mockWebSocket') }} {{ connectionText(connectionState) }} · {{ messageCount }} {{ t('frames') }}
+        </span>
+      </div>
+    </header>
+
+    <section class="workspace-grid">
+      <section class="scene-panel" :aria-label="t('scene')">
+        <div class="scene-toolbar">
+          <div>
+            <span class="section-kicker">{{ t('scene') }}</span>
+            <h2>{{ selectedRobot.name }}</h2>
+          </div>
+          <div class="scene-meta">
+            <span>{{ text(selectedRobot.location) }}</span>
+            <span>{{ text(selectedRobot.mode) }}</span>
+          </div>
+        </div>
+
+        <div class="viewport-panel" @click="handleViewportClick">
+          <RobotViewport :config="sceneConfig">
+            <RobotModelViewer :config="robotConfig" @partclick="handleRobotPartClick" />
+            <SensorField :config="sensorFieldConfig" @obstacleclick="handleObstacleClick" />
+            <MapTargetMarkers :targets="patrolTargets" :active-target="activeTargetName" />
+
+            <template #overlay>
+              <div v-if="selectedPartDetail" class="part-overlay" data-testid="part-detail-overlay">
+                <span class="section-kicker">{{ t('selectedPart') }}</span>
+                <strong>{{ text(selectedPartDetail.label) }}</strong>
+                <span>{{ text(selectedPartDetail.subsystem) }}</span>
+              </div>
+              <div
+                v-if="selectedObstacleDetail"
+                class="part-overlay obstacle-overlay"
+                data-testid="obstacle-detail-overlay"
+              >
+                <span class="section-kicker">{{ t('selectedObstacle') }}</span>
+                <strong>{{ text(selectedObstacleDetail.label) }}</strong>
+                <span>
+                  {{ obstacleSourceText(selectedObstacleDetail.source) }} · {{ text(selectedObstacleDetail.detectedBy) }}
+                </span>
+              </div>
+            </template>
+          </RobotViewport>
+        </div>
+      </section>
+
+      <aside class="status-panel" :aria-label="t('status')">
+        <div class="panel-heading">
+          <div>
+            <span class="section-kicker">{{ t('selectedUnit') }}</span>
+            <h2>{{ t('status') }}</h2>
+          </div>
+          <span :class="['state-badge', `is-${selectedRobot.status}`]">
+            {{ statusText(selectedRobot.status) }}
+          </span>
+        </div>
+
+        <div class="robot-identity">
+          <div class="robot-avatar">{{ selectedRobotInitials }}</div>
+          <div>
+            <h3>{{ selectedRobot.name }}</h3>
+            <p>{{ text(selectedRobot.model) }}</p>
+          </div>
+        </div>
+
+        <section class="command-panel" :aria-label="t('robotCommand')">
+          <div class="command-panel__heading">
+            <div>
+              <span class="section-kicker">{{ t('command') }}</span>
+              <h3>{{ t('taskDispatch') }}</h3>
+            </div>
+            <span :class="['run-state-pill', `is-${selectedRobot.runState}`]">
+              {{ runStateText(selectedRobot.runState) }}
+            </span>
+          </div>
+
+          <div class="destination-grid" :aria-label="t('target')">
+            <button
+              v-for="preset in taskPresets"
+              :key="preset.id"
+              type="button"
+              :class="{ 'is-active': selectedTaskPresetId === preset.id }"
+              :aria-pressed="selectedTaskPresetId === preset.id"
+              :disabled="!canUseTaskPreset(preset)"
+              @click="handleDispatchTask(preset.id)"
+            >
+              <MapPin :size="15" />
+              <span>{{ text(preset.title) }}</span>
+            </button>
+          </div>
+
+          <div class="task-preset-meta">
+            <span>{{ t('target') }} · {{ text(selectedTaskPreset.target) }}</span>
+            <small>{{ text(selectedTaskPreset.description) }}</small>
+          </div>
+
+          <div class="quick-control-grid">
+            <button
+              type="button"
+              data-testid="pause-task-button"
+              :disabled="!canPauseTask"
+              @click="handlePauseTask"
+            >
+              <Pause :size="15" />
+              <span>{{ t('pauseTask') }}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="resume-task-button"
+              :disabled="!canResumeTask"
+              @click="handleResumeTask"
+            >
+              <Play :size="15" />
+              <span>{{ t('resumeTask') }}</span>
+            </button>
+          </div>
+
+          <div class="last-command-line">
+            <ClipboardList :size="14" />
+            <span>{{ t('lastCommand') }}</span>
+            <strong>{{ text(latestCommandLabel) }}</strong>
+          </div>
+
+          <div class="event-strip" :aria-label="t('commandLog')">
+            <div
+              v-for="entry in commandLogItems"
+              :key="entry.id"
+              :class="['event-strip-row', `is-${entry.level}`]"
+            >
+              <span>{{ formatCommandTime(entry.at) }}</span>
+              <strong>{{ text(entry.label) }}</strong>
+            </div>
+          </div>
+
+          <p
+            v-if="commandFeedback.message"
+            :class="['command-feedback', `is-${commandFeedback.state}`]"
+          >
+            {{ text(commandFeedback.message) }}
+          </p>
+        </section>
+
+        <div class="metric-stack">
+          <section class="metric-row">
+            <div class="metric-label">
+              <Battery :size="16" />
+              {{ t('battery') }}
+            </div>
+            <strong :class="getBatteryClass(selectedRobot.battery)">
+              {{ selectedRobot.battery }}%
+            </strong>
+            <div class="meter">
+              <span :style="{ width: `${selectedRobot.battery}%` }" />
+            </div>
+          </section>
+
+          <section class="metric-row">
+            <div class="metric-label">
+              <Gauge :size="16" />
+              {{ t('speed') }}
+            </div>
+            <strong>{{ selectedRobot.speed.toFixed(2) }} {{ t('speedUnit') }}</strong>
+            <div class="meter">
+              <span :style="{ width: toPercent(selectedRobot.speed, 2) }" />
+            </div>
+          </section>
+
+          <section class="metric-row">
+            <div class="metric-label">
+              <Signal :size="16" />
+              {{ t('signal') }}
+            </div>
+            <strong>{{ selectedRobot.signal }}%</strong>
+            <div class="meter">
+              <span :style="{ width: `${selectedRobot.signal}%` }" />
+            </div>
+          </section>
+        </div>
+
+        <dl class="status-list">
+          <div>
+            <dt><CircleDot :size="15" /> {{ t('runState') }}</dt>
+            <dd>{{ runStateText(selectedRobot.runState) }}</dd>
+          </div>
+          <div>
+            <dt><Activity :size="15" /> {{ t('currentTask') }}</dt>
+            <dd>{{ text(selectedRobot.task) }}</dd>
+          </div>
+          <div>
+            <dt><Zap :size="15" /> {{ t('driveMode') }}</dt>
+            <dd>{{ text(selectedRobot.mode) }}</dd>
+          </div>
+          <div>
+            <dt><MapPin :size="15" /> {{ t('location') }}</dt>
+            <dd>{{ text(selectedRobot.location) }}</dd>
+          </div>
+          <div>
+            <dt><Thermometer :size="15" /> {{ t('controllerTemp') }}</dt>
+            <dd>{{ selectedRobot.temperature }} C</dd>
+          </div>
+          <div>
+            <dt><Wifi :size="15" /> {{ t('lastUpdate') }}</dt>
+            <dd>{{ text(selectedRobot.lastSeen) }}</dd>
+          </div>
+        </dl>
+
+        <section v-if="selectedPartDetail" class="part-detail-panel" data-testid="part-detail-panel">
+          <div class="part-detail-panel__header">
+            <div>
+              <span class="section-kicker">{{ t('component3d') }}</span>
+              <h3>{{ text(selectedPartDetail.label) }}</h3>
+            </div>
+            <span :class="['state-badge', `is-${selectedPartDetail.status}`]">
+              {{ statusText(selectedPartDetail.status) }}
+            </span>
+          </div>
+          <p>{{ text(selectedPartDetail.description) }}</p>
+          <dl>
+            <div>
+              <dt>{{ t('partId') }}</dt>
+              <dd>{{ selectedPartDetail.id }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('telemetry') }}</dt>
+              <dd>{{ selectedPartDetail.telemetry }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section v-if="selectedObstacleDetail" class="part-detail-panel obstacle-detail-panel" data-testid="obstacle-detail-panel">
+          <div class="part-detail-panel__header">
+            <div>
+              <span class="section-kicker">{{ t('selectedObstacle') }}</span>
+              <h3>{{ text(selectedObstacleDetail.label) }}</h3>
+            </div>
+            <span :class="['state-badge', `is-${selectedObstacleDetail.level}`]">
+              {{ alertLevelText(selectedObstacleDetail.level) }}
+            </span>
+          </div>
+          <dl>
+            <div>
+              <dt>{{ t('obstacleSource') }}</dt>
+              <dd>{{ obstacleSourceText(selectedObstacleDetail.source) }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('detectedBy') }}</dt>
+              <dd>{{ text(selectedObstacleDetail.detectedBy) }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('distance') }}</dt>
+              <dd>{{ selectedObstacleDetail.distance }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('position') }}</dt>
+              <dd>{{ formatObstaclePosition(selectedObstacleDetail) }}</dd>
+            </div>
+            <div>
+              <dt>ID</dt>
+              <dd>{{ selectedObstacleDetail.id }}</dd>
+            </div>
+          </dl>
+        </section>
+      </aside>
+    </section>
+
+    <section class="operations-grid" :aria-label="t('taskProgress')">
+      <article class="ops-panel task-panel">
+        <div class="ops-heading">
+          <div>
+            <span class="section-kicker">{{ t('mission') }}</span>
+            <h2>{{ t('taskProgress') }}</h2>
+          </div>
+          <span class="ops-value">{{ taskProgress }}%</span>
+        </div>
+        <div class="task-meter">
+          <span :style="{ width: `${taskProgress}%` }" />
+        </div>
+        <ol class="step-list">
+          <li
+            v-for="step in taskSteps"
+            :key="step.label"
+            :class="`is-${step.state}`"
+          >
+            <CheckCircle2 v-if="step.state === 'done'" :size="15" />
+            <CircleDot v-else :size="15" />
+            <span>{{ text(step.label) }}</span>
+          </li>
+        </ol>
+      </article>
+
+      <article class="ops-panel path-panel">
+        <div class="ops-heading">
+          <div>
+            <span class="section-kicker">{{ t('navigation') }}</span>
+            <h2>{{ t('pathPlanning') }}</h2>
+          </div>
+          <Route :size="20" />
+        </div>
+        <div class="path-summary">
+          <span>
+            <Navigation :size="15" />
+            {{ pathPlan.distance }}
+          </span>
+          <span>{{ t('eta') }} {{ pathPlan.eta }}</span>
+          <span>{{ text(pathPlan.mode) }}</span>
+        </div>
+        <ul class="waypoint-list">
+          <li
+            v-for="(waypoint, index) in pathPlan.waypoints"
+            :key="waypoint.name"
+            :class="{ 'is-reached': waypoint.reached, 'is-active': index === activeWaypointIndex }"
+          >
+            <span class="waypoint-marker" />
+            <div>
+              <strong>{{ text(waypoint.name) }}</strong>
+              <small>{{ text(waypoint.zone) }}</small>
+            </div>
+          </li>
+        </ul>
+
+      </article>
+
+      <article class="ops-panel alert-panel">
+        <div class="ops-heading">
+          <div>
+            <span class="section-kicker">{{ t('safety') }}</span>
+            <h2>{{ t('obstacleAlerts') }}</h2>
+          </div>
+          <span :class="['alert-count', { 'has-alerts': activeAlertCount > 0 }]">
+            <AlertTriangle :size="16" />
+            {{ activeAlertCount }}
+          </span>
+        </div>
+        <div class="alert-list">
+          <div
+            v-for="alert in obstacleAlerts"
+            :key="alert.id"
+            :class="['alert-row', `is-${alert.level}`, { 'is-active': selectedObstacleId === alert.id }]"
+            data-testid="alert-row"
+          >
+            <button
+              class="alert-summary"
+              type="button"
+              :aria-pressed="selectedObstacleId === alert.id"
+              @click="selectObstacle(alert.id)"
+            >
+              <span class="alert-icon">
+                <AlertTriangle :size="15" />
+              </span>
+              <div>
+                <strong>{{ text(alert.label) }}</strong>
+                <small>{{ alert.distance }} · {{ obstacleSourceText(alert.source) }}</small>
+              </div>
+            </button>
+            <button
+              v-if="isRerouteAlert(alert)"
+              class="alert-reroute-button"
+              type="button"
+              data-testid="one-click-reroute-button"
+              :disabled="!canRerouteSelectedRobot"
+              @click="handleAlertReroute"
+            >
+              <Route :size="15" />
+              <span>{{ t('generateReroute') }}</span>
+            </button>
+          </div>
+        </div>
+        <p
+          v-if="alertFeedback.message"
+          :class="['command-feedback', `is-${alertFeedback.state}`]"
+          data-testid="alert-reroute-feedback"
+        >
+          {{ text(alertFeedback.message) }}
+        </p>
+      </article>
+
+      <article class="ops-panel sensor-panel">
+        <div class="ops-heading">
+          <div>
+            <span class="section-kicker">{{ t('perception') }}</span>
+            <h2>{{ t('sensorStatus') }}</h2>
+          </div>
+          <Radar :size="20" />
+        </div>
+        <div class="sensor-grid">
+          <section
+            v-for="sensor in sensorStatuses"
+            :key="sensor.id"
+            :class="['sensor-tile', `is-${sensor.health}`]"
+          >
+            <span class="sensor-health" />
+            <div>
+              <strong>{{ text(sensor.name) }}</strong>
+              <small>{{ text(sensor.type) }}</small>
+            </div>
+            <span>{{ text(sensor.value) }}</span>
+          </section>
+        </div>
+      </article>
+    </section>
+  </main>
+</template>

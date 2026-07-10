@@ -1,0 +1,25 @@
+{
+  "name": "robot-console-demo",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@tres-insight/core": "file:../Tres-Insight/packages/tres-insight",
+    "@tresjs/core": "^5.8.3",
+    "lucide-vue-next": "^0.577.0",
+    "three": "^0.185.1",
+    "vue": "^3.5.39"
+  },
+  "devDependencies": {
+    "@types/three": "^0.185.1",
+    "@vitejs/plugin-vue": "^6.0.7",
+    "typescript": "~6.0.2",
+    "vite": "^8.1.1",
+    "vue-tsc": "^3.3.6"
+  }
+}
