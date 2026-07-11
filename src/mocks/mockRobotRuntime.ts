@@ -708,6 +708,19 @@ export class MockRobotRuntime {
     return makeResult(true)
   }
 
+  confirmSafetyHold(robotId: string) {
+    const robot = this.findRobot(robotId)
+    if (!robot) return makeResult(false, 'Robot not found')
+    if (robot.runState !== 'blocked') return makeResult(false, 'AMR is not in a safety hold')
+
+    robot.mode = 'Safety hold'
+    robot.speed = 0
+    appendCommandLog(robot, 'confirmSafetyHold', 'Safety stop confirmed by operator', 'warning')
+    this.emitRobot(robot.id)
+
+    return makeResult(true)
+  }
+
   resetTask(robotId: string) {
     const robot = this.findRobot(robotId)
     if (!robot) return makeResult(false, 'Robot not found')

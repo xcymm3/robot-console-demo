@@ -31,6 +31,7 @@ export type RobotCommandType =
   | 'resumeTask'
   | 'returnToDock'
   | 'emergencyStop'
+  | 'confirmSafetyHold'
   | 'resetTask'
   | 'reroutePath'
 export type CommandLogLevel = 'info' | 'warning' | 'danger'

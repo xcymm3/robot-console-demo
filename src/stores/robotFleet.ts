@@ -211,6 +211,10 @@ function emergencyStop(robotId = state.selectedRobotId) {
   return telemetryRuntime?.emergencyStop(robotId) ?? createRuntimeDisconnectedResult()
 }
 
+function confirmSafetyHold(robotId = state.selectedRobotId) {
+  return telemetryRuntime?.confirmSafetyHold(robotId) ?? createRuntimeDisconnectedResult()
+}
+
 function resetTask(robotId = state.selectedRobotId) {
   return telemetryRuntime?.resetTask(robotId) ?? createRuntimeDisconnectedResult()
 }
@@ -281,6 +285,7 @@ export function useRobotFleetStore() {
     resumeTask,
     returnToDock,
     emergencyStop,
+    confirmSafetyHold,
     resetTask,
     reroutePath,
   }

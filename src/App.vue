@@ -6,6 +6,7 @@ import {
   Battery,
   CheckCircle2,
   CircleDot,
+  CircleStop,
   ClipboardList,
   Gauge,
   Languages,
@@ -19,6 +20,7 @@ import {
   Signal,
   Thermometer,
   Wifi,
+  X,
   Zap,
 } from 'lucide-vue-next'
 import {
@@ -247,6 +249,7 @@ const {
   pauseTask,
   resumeTask,
   returnToDock,
+  confirmSafetyHold,
   reroutePath,
 } = fleet
 const {
@@ -268,6 +271,8 @@ const alertFeedback = ref<CommandFeedback>({
   state: 'idle',
   message: '',
 })
+const obstacleDecisionOpen = ref(false)
+const dismissedObstacleDecisionKey = ref('')
 
 onMounted(() => {
   connectTelemetry()
@@ -285,6 +290,8 @@ watch(
     selectedObstacleId.value = ''
     commandFeedback.value = { state: 'idle', message: '' }
     alertFeedback.value = { state: 'idle', message: '' }
+    obstacleDecisionOpen.value = false
+    dismissedObstacleDecisionKey.value = ''
   },
 )
 
@@ -333,6 +340,35 @@ const commandLogItems = computed(() => selectedRobotCommandLog.value.slice(0, 3)
 const activeAlertCount = computed(() => (
   obstacleAlerts.value.filter((alert) => alert.level === 'warning' || alert.level === 'danger').length
 ))
+
+const activeObstacleDecision = computed<RobotObstacleAlert | undefined>(() => (
+  selectedRobot.value.runState === 'blocked'
+    ? obstacleAlerts.value.find(isRerouteAlert)
+    : undefined
+))
+
+const obstacleDecisionKey = computed(() => {
+  const alert = activeObstacleDecision.value
+
+  return alert ? `${selectedRobot.value.id}:${alert.id}` : ''
+})
+
+watch(
+  obstacleDecisionKey,
+  (key) => {
+    if (!key) {
+      obstacleDecisionOpen.value = false
+      dismissedObstacleDecisionKey.value = ''
+      return
+    }
+
+    if (dismissedObstacleDecisionKey.value !== key) {
+      selectedObstacleId.value = activeObstacleDecision.value?.id ?? ''
+      obstacleDecisionOpen.value = true
+    }
+  },
+  { immediate: true },
+)
 
 const activeWaypointIndex = computed(() => {
   const nextIndex = pathPlan.value.waypoints.findIndex((waypoint) => !waypoint.reached)
@@ -472,7 +508,7 @@ function applyCommandResult(result: { ok: boolean, reason?: string }, successMes
 function handleAlertReroute() {
   if (!canRerouteSelectedRobot.value) {
     alertFeedback.value = { state: 'error', message: 'No blocked route to reroute' }
-    return
+    return false
   }
 
   const result = reroutePath()
@@ -481,6 +517,32 @@ function handleAlertReroute() {
   alertFeedback.value = result.ok
     ? { state: 'success', message: 'Reroute plan generated' }
     : { state: 'error', message: result.reason ?? 'Command rejected' }
+
+  return result.ok
+}
+
+function closeObstacleDecision() {
+  dismissedObstacleDecisionKey.value = obstacleDecisionKey.value
+  obstacleDecisionOpen.value = false
+}
+
+function handleSafetyHoldConfirmation() {
+  const result = confirmSafetyHold()
+
+  applyCommandResult(result, 'Safety stop confirmed')
+  alertFeedback.value = result.ok
+    ? { state: 'success', message: 'Safety stop confirmed' }
+    : { state: 'error', message: result.reason ?? 'Command rejected' }
+
+  if (result.ok) {
+    closeObstacleDecision()
+  }
+}
+
+function handleObstacleDecisionReroute() {
+  if (handleAlertReroute()) {
+    closeObstacleDecision()
+  }
 }
 
 function formatCommandTime(at: number) {
@@ -496,6 +558,11 @@ function selectObstacle(alertId: string) {
   selectedObstacleId.value = alertId
   selectedPartId.value = ''
   selectedPartStatus.value = 'normal'
+
+  if (activeObstacleDecision.value?.id === alertId) {
+    dismissedObstacleDecisionKey.value = ''
+    obstacleDecisionOpen.value = true
+  }
 }
 
 function handleObstacleClick(event: ObstacleClickPayload) {
@@ -981,17 +1048,6 @@ function getPartTelemetry(partId: string) {
                 <small>{{ alert.distance }} · {{ obstacleSourceText(alert.source) }}</small>
               </div>
             </button>
-            <button
-              v-if="isRerouteAlert(alert)"
-              class="alert-reroute-button"
-              type="button"
-              data-testid="one-click-reroute-button"
-              :disabled="!canRerouteSelectedRobot"
-              @click="handleAlertReroute"
-            >
-              <Route :size="15" />
-              <span>{{ t('generateReroute') }}</span>
-            </button>
           </div>
         </div>
         <p
@@ -1028,4 +1084,90 @@ function getPartTelemetry(partId: string) {
       </article>
     </section>
   </main>
+
+  <Teleport to="body">
+    <div
+      v-if="obstacleDecisionOpen && activeObstacleDecision"
+      class="safety-decision-backdrop"
+      data-testid="obstacle-decision-dialog"
+    >
+      <section
+        class="safety-decision-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="safety-decision-title"
+        aria-describedby="safety-decision-description"
+      >
+        <header class="safety-decision-dialog__header">
+          <div class="safety-decision-dialog__title">
+            <span class="safety-decision-dialog__icon">
+              <AlertTriangle :size="20" />
+            </span>
+            <div>
+              <span class="section-kicker">{{ t('safety') }}</span>
+              <h2 id="safety-decision-title">{{ t('safetyDecision') }}</h2>
+            </div>
+          </div>
+          <button
+            class="icon-button safety-decision-dialog__close"
+            type="button"
+            :title="t('closeDialog')"
+            :aria-label="t('closeDialog')"
+            @click="closeObstacleDecision"
+          >
+            <X :size="18" />
+          </button>
+        </header>
+
+        <p id="safety-decision-description" class="safety-decision-dialog__message">
+          {{ t('safetyDecisionMessage') }}
+        </p>
+
+        <dl class="safety-decision-dialog__details">
+          <div>
+            <dt>{{ t('selectedObstacle') }}</dt>
+            <dd>{{ text(activeObstacleDecision.label) }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('distance') }}</dt>
+            <dd>{{ activeObstacleDecision.distance }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('detectedBy') }}</dt>
+            <dd>{{ text(activeObstacleDecision.detectedBy) }}</dd>
+          </div>
+        </dl>
+
+        <div class="safety-decision-dialog__actions">
+          <button
+            class="safety-decision-dialog__hold"
+            type="button"
+            data-testid="safety-hold-button"
+            :disabled="!canControlSelectedRobot"
+            @click="handleSafetyHoldConfirmation"
+          >
+            <CircleStop :size="17" />
+            <span>{{ t('holdSafetyStop') }}</span>
+          </button>
+          <button
+            class="safety-decision-dialog__reroute"
+            type="button"
+            data-testid="safety-reroute-button"
+            :disabled="!canRerouteSelectedRobot"
+            @click="handleObstacleDecisionReroute"
+          >
+            <Route :size="17" />
+            <span>{{ t('generateReroute') }}</span>
+          </button>
+        </div>
+        <button
+          class="safety-decision-dialog__later"
+          type="button"
+          @click="closeObstacleDecision"
+        >
+          {{ t('decideLater') }}
+        </button>
+      </section>
+    </div>
+  </Teleport>
 </template>
