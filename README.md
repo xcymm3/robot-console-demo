@@ -2,6 +2,10 @@
 
 基于 `@xcymm3/tres-insight` 实现的 AMR 巡检避障上位机原型。
 
+**网页演示：** [robot-console-demo.onrender.com](https://robot-console-demo.onrender.com)
+
+可直接在浏览器中体验任务下发、障碍物告警与绕障重规划的完整演示流程。
+
 这个项目不是机器人底层控制系统，而是一个前端业务 Demo：它用独立业务项目验证 Tres-Insight 组件库在机器人上位机场景中的可复用性，重点展示任务下发、遥测状态、3D 可视化、障碍物告警和绕障重规划闭环。
 
 ## 界面总览
