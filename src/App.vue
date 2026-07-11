@@ -26,7 +26,7 @@ import {
   RobotViewport,
   SensorField,
   type RobotPartStatus,
-} from '@tres-insight/core'
+} from '@xcymm3/tres-insight'
 import {
   createRobotModelConfig,
   createRobotSceneConfig,

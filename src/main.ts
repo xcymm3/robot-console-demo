@@ -1,5 +1,5 @@
 import { createApp } from 'vue'
-import '@tres-insight/core/style.css'
+import '@xcymm3/tres-insight/style.css'
 import './style.css'
 import App from './App.vue'
 

@@ -1,4 +1,4 @@
-import type { Vector3Tuple } from '@tres-insight/core'
+import type { Vector3Tuple } from '@xcymm3/tres-insight'
 import { obstaclePositions } from './mapLayout'
 import type { RobotObstacleAlert } from '../types/robot'
 

@@ -9,7 +9,7 @@ import {
 } from 'three'
 import { markRaw, onBeforeUnmount, shallowRef, watch } from 'vue'
 import type { PatrolTargetMarker } from '../data/mapLayout'
-import type { Vector3Tuple } from '@tres-insight/core'
+import type { Vector3Tuple } from '@xcymm3/tres-insight'
 
 const props = defineProps<{
   targets: PatrolTargetMarker[]

@@ -5,7 +5,7 @@ import type {
   RobotSceneConfig,
   SensorFieldConfig,
   SensorStatus,
-} from '@tres-insight/core'
+} from '@xcymm3/tres-insight'
 import type {
   AlertLevel,
   ConsoleRobot,

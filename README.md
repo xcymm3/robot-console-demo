@@ -1,6 +1,6 @@
 # Robot Console Demo
 
-基于 `@tres-insight/core` 实现的 AMR 巡检避障上位机原型。
+基于 `@xcymm3/tres-insight` 实现的 AMR 巡检避障上位机原型。
 
 这个项目不是机器人底层控制系统，而是一个前端业务 Demo：它用独立业务项目验证 Tres-Insight 组件库在机器人上位机场景中的可复用性，重点展示任务下发、遥测状态、3D 可视化、障碍物告警和绕障重规划闭环。
 
@@ -27,7 +27,7 @@ Robot Console Demo
 ```json
 {
   "dependencies": {
-    "@tres-insight/core": "file:../Tres-Insight/packages/tres-insight"
+    "@xcymm3/tres-insight": "^0.1.0"
   }
 }
 ```
@@ -56,7 +56,7 @@ AMR 初始待命
 ## 当前功能
 
 - 真实业务系统风格的单车 AMR 上位机界面
-- 中间 3D 场景使用 `@tres-insight/core` 渲染
+- 中间 3D 场景使用 `@xcymm3/tres-insight` 渲染
 - 支持前往 A 点、前往 B 点、回到起点
 - 支持暂停和继续任务
 - 模拟 WebSocket 遥测数据流
@@ -76,7 +76,7 @@ AMR 初始待命
 - TypeScript
 - Vite
 - TresJS / Three.js
-- `@tres-insight/core`
+- `@xcymm3/tres-insight`
 - lucide-vue-next
 
 ## 架构说明

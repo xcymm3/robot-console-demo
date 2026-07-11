@@ -3,7 +3,7 @@ import type {
   RobotModelVariant,
   SensorType,
   Vector3Tuple,
-} from '@tres-insight/core'
+} from '@xcymm3/tres-insight'
 
 export type ConsoleRobotStatus = 'online' | 'warning' | 'offline'
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting'
