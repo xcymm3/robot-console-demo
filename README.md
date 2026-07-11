@@ -22,7 +22,7 @@ Robot Console Demo
   负责任务下发、状态管理、mock WebSocket、障碍物告警和绕障流程
 ```
 
-当前 Demo 通过本地依赖接入组件库：
+当前 Demo 通过 npm 安装的公开组件包接入：
 
 ```json
 {
