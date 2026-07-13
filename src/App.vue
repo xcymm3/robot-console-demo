@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Plane, Vector3 } from 'three'
+import type { TresPointerEvent } from '@tresjs/core'
 import {
   AlertTriangle,
   Battery,
@@ -325,6 +327,8 @@ const alertFeedback = ref<CommandFeedback>({
 })
 const obstacleDecisionOpen = ref(false)
 const dismissedObstacleDecisionKey = ref('')
+const mapGroundPlane = new Plane(new Vector3(0, 1, 0), 0)
+const mapGroundPoint = new Vector3()
 
 let visualPoseAnimation: PoseAnimation | undefined
 let visualPoseAnimationFrame: number | undefined
@@ -571,6 +575,17 @@ function handleMapTargetSelect(position: Vector3Tuple) {
   selectedPartStatus.value = 'normal'
   selectedObstacleId.value = ''
   targetConfirmationOpen.value = true
+}
+
+function handleMapPointerMissed(event: TresPointerEvent) {
+  const point = event.ray.intersectPlane(mapGroundPlane, mapGroundPoint)
+  if (!point) return
+
+  handleMapTargetSelect([
+    Number(point.x.toFixed(2)),
+    0,
+    Number(point.z.toFixed(2)),
+  ])
 }
 
 function cancelMapTargetSelection() {
@@ -1020,14 +1035,12 @@ function getPartTelemetry(partId: string) {
         </div>
 
         <div class="viewport-panel">
-          <RobotViewport :config="sceneConfig">
+          <RobotViewport :config="sceneConfig" @pointermissed="handleMapPointerMissed">
             <RobotModelViewer :config="robotConfig" @partclick="handleRobotPartClick" />
             <SensorField :config="sensorFieldConfig" @obstacleclick="handleObstacleClick" />
             <MapTargetMarkers :targets="patrolTargets" :active-target="activeTargetName" />
             <MapTargetPicker
               :preview-position="mapTargetMarkerPosition"
-              :disabled="!canDispatchTask"
-              @select="handleMapTargetSelect"
             />
 
             <template #overlay>
