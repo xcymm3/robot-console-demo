@@ -31,6 +31,7 @@ import {
   RobotViewport,
   SensorField,
   type RobotPartStatus,
+  type Vector3Tuple,
 } from '@xcymm3/tres-insight'
 import {
   createRobotModelConfig,
@@ -72,6 +73,21 @@ interface PartMetadata {
   label: string
   subsystem: string
   description: string
+}
+
+interface VisualRobotPose {
+  robotId: string
+  position: Vector3Tuple
+  heading: number
+}
+
+interface PoseAnimation {
+  startedAt: number
+  duration: number
+  fromPosition: Vector3Tuple
+  toPosition: Vector3Tuple
+  fromHeading: number
+  toHeading: number
 }
 
 interface TaskPreset {
@@ -317,6 +333,11 @@ const selectedPartStatus = ref<RobotPartStatus>('normal')
 const selectedObstacleId = ref('')
 const selectedVehicleProfileId = ref<VehicleProfileId>('patrol')
 const selectedTaskPresetId = ref(taskPresets[0].id)
+const visualRobotPose = ref<VisualRobotPose>({
+  robotId: '',
+  position: [0, 0, 0],
+  heading: 0,
+})
 const commandFeedback = ref<CommandFeedback>({
   state: 'idle',
   message: '',
@@ -328,11 +349,19 @@ const alertFeedback = ref<CommandFeedback>({
 const obstacleDecisionOpen = ref(false)
 const dismissedObstacleDecisionKey = ref('')
 
+let visualPoseAnimation: PoseAnimation | undefined
+let visualPoseAnimationFrame: number | undefined
+
 onMounted(() => {
+  syncVisualRobotPose(true)
   connectTelemetry()
 })
 
 onBeforeUnmount(() => {
+  if (visualPoseAnimationFrame !== undefined) {
+    window.cancelAnimationFrame(visualPoseAnimationFrame)
+  }
+
   disconnectTelemetry()
 })
 
@@ -347,6 +376,16 @@ watch(
     obstacleDecisionOpen.value = false
     dismissedObstacleDecisionKey.value = ''
   },
+)
+
+watch(
+  () => {
+    const robot = selectedRobot.value
+
+    return [robot.id, ...robot.position, robot.heading] as const
+  },
+  () => syncVisualRobotPose(),
+  { immediate: true },
 )
 
 watch(
@@ -435,11 +474,7 @@ const activeWaypointIndex = computed(() => {
 const selectedPartDetail = computed(() => {
   if (!selectedPartId.value) return undefined
 
-  const metadata = partMetadata[selectedPartId.value] ?? {
-    label: selectedPartId.value,
-    subsystem: 'Robot component',
-    description: 'Runtime-selected component from the 3D robot model.',
-  }
+  const metadata = getPartMetadata(selectedPartId.value)
 
   return {
     ...metadata,
@@ -457,17 +492,30 @@ const selectedObstacleDetail = computed<RobotObstacleAlert | undefined>(() => {
 
 const sceneConfig = computed(() => createRobotSceneConfig())
 
+const visualRobot = computed(() => {
+  const robot = selectedRobot.value
+  const pose = visualRobotPose.value
+
+  if (pose.robotId !== robot.id) return robot
+
+  return {
+    ...robot,
+    position: pose.position,
+    heading: pose.heading,
+  }
+})
+
 const lidarPartStatus = computed<RobotPartStatus | undefined>(() => getRobotLidarPartStatus(selectedRobot.value))
 
 const robotConfig = computed(() => createRobotModelConfig({
-  robot: selectedRobot.value,
+  robot: visualRobot.value,
   vehicleProfile: selectedVehicleProfile.value,
   selectedPartId: selectedPartId.value,
   lidarPartStatus: lidarPartStatus.value,
 }))
 
 const sensorFieldConfig = computed(() => createSensorFieldConfig({
-  robot: selectedRobot.value,
+  robot: visualRobot.value,
   vehicleProfile: selectedVehicleProfile.value,
   sensors: sensorStatuses.value,
   obstacles: obstacleAlerts.value,
@@ -475,6 +523,160 @@ const sensorFieldConfig = computed(() => createSensorFieldConfig({
 }))
 
 const activeTargetName = computed(() => selectedRobot.value.currentTask?.target ?? selectedTaskPreset.value.target)
+
+function copyPosition(position: Vector3Tuple): Vector3Tuple {
+  return [position[0], position[1], position[2]]
+}
+
+function distanceBetweenPositions(a: Vector3Tuple, b: Vector3Tuple) {
+  const dx = a[0] - b[0]
+  const dy = a[1] - b[1]
+  const dz = a[2] - b[2]
+
+  return Math.sqrt(dx * dx + dy * dy + dz * dz)
+}
+
+function interpolateHeading(from: number, to: number, progress: number) {
+  const delta = Math.atan2(Math.sin(to - from), Math.cos(to - from))
+
+  return from + delta * progress
+}
+
+function animateVisualRobotPose(now: number) {
+  const animation = visualPoseAnimation
+
+  if (!animation) {
+    visualPoseAnimationFrame = undefined
+    return
+  }
+
+  const progress = Math.min(Math.max((now - animation.startedAt) / animation.duration, 0), 1)
+  const position: Vector3Tuple = [
+    animation.fromPosition[0] + (animation.toPosition[0] - animation.fromPosition[0]) * progress,
+    animation.fromPosition[1] + (animation.toPosition[1] - animation.fromPosition[1]) * progress,
+    animation.fromPosition[2] + (animation.toPosition[2] - animation.fromPosition[2]) * progress,
+  ]
+
+  visualRobotPose.value = {
+    robotId: selectedRobot.value.id,
+    position,
+    heading: interpolateHeading(animation.fromHeading, animation.toHeading, progress),
+  }
+
+  if (progress < 1) {
+    visualPoseAnimationFrame = window.requestAnimationFrame(animateVisualRobotPose)
+    return
+  }
+
+  visualPoseAnimation = undefined
+  visualPoseAnimationFrame = undefined
+}
+
+function syncVisualRobotPose(immediate = false) {
+  const robot = selectedRobot.value
+  const targetPosition = copyPosition(robot.position)
+  const targetHeading = robot.heading
+  const pose = visualRobotPose.value
+  const shouldSnap = immediate || pose.robotId !== robot.id
+
+  if (shouldSnap) {
+    if (visualPoseAnimationFrame !== undefined) {
+      window.cancelAnimationFrame(visualPoseAnimationFrame)
+    }
+
+    visualPoseAnimation = undefined
+    visualPoseAnimationFrame = undefined
+    visualRobotPose.value = {
+      robotId: robot.id,
+      position: targetPosition,
+      heading: targetHeading,
+    }
+    return
+  }
+
+  const now = performance.now()
+  const distance = distanceBetweenPositions(pose.position, targetPosition)
+  const duration = distance < 0.002 ? 180 : 860
+
+  visualPoseAnimation = {
+    startedAt: now,
+    duration,
+    fromPosition: copyPosition(pose.position),
+    toPosition: targetPosition,
+    fromHeading: pose.heading,
+    toHeading: targetHeading,
+  }
+
+  if (visualPoseAnimationFrame === undefined) {
+    visualPoseAnimationFrame = window.requestAnimationFrame(animateVisualRobotPose)
+  }
+}
+
+function getPartMetadata(partId: string): PartMetadata {
+  return partMetadata[partId] ?? getAttachmentPartMetadata(partId) ?? {
+    label: 'Robot component',
+    subsystem: 'Robot component',
+    description: 'Runtime-selected component from the 3D robot model.',
+  }
+}
+
+function getAttachmentPartMetadata(partId: string): PartMetadata | undefined {
+  const attachment = selectedVehicleProfile.value.appearance.attachments.find((candidate) => (
+    partId === candidate.id || partId.startsWith(`${candidate.id}-`)
+  ))
+
+  if (!attachment) return undefined
+
+  const segment = partId.slice(attachment.id.length + 1)
+
+  if (attachment.type === 'sensor-mast') {
+    if (segment === 'sensor') {
+      return {
+        label: 'Mast sensor head',
+        subsystem: 'Perception',
+        description: 'Elevated scanning head mounted on the patrol sensor mast.',
+      }
+    }
+
+    return {
+      label: 'Sensor mast',
+      subsystem: segment === 'base' ? 'Structure' : 'Perception',
+      description: 'Elevated mount for the patrol sensor suite.',
+    }
+  }
+
+  if (attachment.type === 'robotic-arm') {
+    const armPart = segment === 'gripper'
+      ? 'Manipulator gripper'
+      : segment === 'forearm'
+        ? 'Manipulator forearm'
+        : segment === 'upper-arm'
+          ? 'Manipulator upper arm'
+          : segment === 'base'
+            ? 'Manipulator base'
+            : 'Manipulator joint'
+
+    return {
+      label: armPart,
+      subsystem: 'Payload',
+      description: 'Configurable mobile manipulator payload component.',
+    }
+  }
+
+  if (attachment.type === 'cargo-box') {
+    return {
+      label: 'Cargo module',
+      subsystem: 'Payload',
+      description: 'Enclosed cargo volume for small material transfers.',
+    }
+  }
+
+  return {
+    label: segment === 'light' ? 'Safety beacon light' : 'Safety beacon',
+    subsystem: 'Safety',
+    description: 'Visible status indicator mounted on the vehicle platform.',
+  }
+}
 
 function getBatteryClass(value: number) {
   if (value <= 25) return 'is-critical'

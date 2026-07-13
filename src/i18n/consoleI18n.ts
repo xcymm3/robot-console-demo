@@ -406,6 +406,9 @@ const textZh: Record<string, string> = {
   'Runtime-selected component from the 3D robot model.': '从 3D 机器人模型中运行时选中的部件。',
   'Patrol sensor mast': '巡检传感器桅杆',
   'Elevated sensor mast for patrol mapping and long-range scanning.': '用于巡检建图和远距离扫描的高位传感器桅杆。',
+  'Mast sensor head': '桅杆传感器头',
+  'Elevated scanning head mounted on the patrol sensor mast.': '安装在巡检传感器桅杆顶部的高位扫描头。',
+  'Elevated mount for the patrol sensor suite.': '用于安装巡检传感器组的高位支撑结构。',
   'Manipulator base': '机械臂基座',
   'Rotary base for the mobile manipulator payload.': '移动机械臂载荷的旋转基座。',
   'Manipulator upper arm': '机械臂大臂',
@@ -414,12 +417,17 @@ const textZh: Record<string, string> = {
   'Secondary arm link for local reach adjustment.': '用于近距离伸展调整的次级臂段。',
   'Manipulator gripper': '机械爪',
   'End effector for light handling and close-range inspection.': '用于轻型操作和近距离检查的末端执行器。',
+  'Manipulator joint': '机械臂关节',
+  'Configurable mobile manipulator payload component.': '可配置移动机械臂载荷组件。',
   'Work safety beacon': '作业安全警示灯',
   'Visible status indicator while the manipulator platform is active.': '机械臂作业平台启用时的可视状态指示灯。',
   'Cargo module': '货运模块',
   'Enclosed cargo volume for small material transfers.': '用于小型物料转运的封闭载货舱。',
   'Cargo safety beacon': '货运安全警示灯',
   'Visible status indicator for the cargo carrier.': '货运车辆的可视状态指示灯。',
+  'Safety beacon': '安全警示灯',
+  'Safety beacon light': '安全警示灯灯体',
+  'Visible status indicator mounted on the vehicle platform.': '安装在车辆平台上的可视状态指示灯。',
 }
 
 const locale = ref<Locale>('zh')
