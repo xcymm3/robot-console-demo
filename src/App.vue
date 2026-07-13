@@ -40,7 +40,6 @@ import {
 import MapTargetMarkers from './components/MapTargetMarkers.vue'
 import MapTargetPicker from './components/MapTargetPicker.vue'
 import {
-  isPointWithinMapBounds,
   obstacleSafetyRadius,
   patrolTargets,
   robotSafetyRadius,
@@ -560,11 +559,6 @@ function formatTargetEta(totalSeconds: number) {
 function handleMapTargetSelect(position: Vector3Tuple) {
   if (!canDispatchTask.value) {
     applyCommandResult({ ok: false, reason: 'AMR is already executing a task' }, 'Task dispatched')
-    return
-  }
-
-  if (!isPointWithinMapBounds(position)) {
-    applyCommandResult({ ok: false, reason: 'Target outside navigable map' }, 'Task dispatched')
     return
   }
 
