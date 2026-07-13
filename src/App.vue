@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Plane, Vector3 } from 'three'
-import type { TresPointerEvent } from '@tresjs/core'
+import { Plane, Raycaster, Vector2, Vector3, type Camera } from 'three'
 import {
   AlertTriangle,
   Battery,
@@ -92,6 +91,10 @@ interface PoseAnimation {
   toPosition: Vector3Tuple
   fromHeading: number
   toHeading: number
+}
+
+interface RobotViewportHandle {
+  camera: Camera
 }
 
 interface MapTargetSelection {
@@ -307,6 +310,7 @@ const selectedPartId = ref('')
 const selectedPartStatus = ref<RobotPartStatus>('normal')
 const selectedObstacleId = ref('')
 const selectedVehicleProfileId = ref<VehicleProfileId>('patrol')
+const robotViewportRef = ref<RobotViewportHandle>()
 const pendingMapTarget = ref<Vector3Tuple>()
 const targetConfirmationOpen = ref(false)
 const commandMenuOpen = ref(false)
@@ -329,9 +333,12 @@ const obstacleDecisionOpen = ref(false)
 const dismissedObstacleDecisionKey = ref('')
 const mapGroundPlane = new Plane(new Vector3(0, 1, 0), 0)
 const mapGroundPoint = new Vector3()
+const mapPointer = new Vector2()
+const mapRaycaster = new Raycaster()
 
 let visualPoseAnimation: PoseAnimation | undefined
 let visualPoseAnimationFrame: number | undefined
+let suppressMapTargetClick = false
 
 onMounted(() => {
   syncVisualRobotPose(true)
@@ -577,8 +584,23 @@ function handleMapTargetSelect(position: Vector3Tuple) {
   targetConfirmationOpen.value = true
 }
 
-function handleMapPointerMissed(event: TresPointerEvent) {
-  const point = event.ray.intersectPlane(mapGroundPlane, mapGroundPoint)
+function handleViewportMapClick(event: MouseEvent) {
+  if (event.button !== 0 || suppressMapTargetClick || targetConfirmationOpen.value) return
+
+  const root = event.currentTarget
+  const camera = robotViewportRef.value?.camera
+  if (!(root instanceof HTMLElement) || !camera) return
+
+  const bounds = root.getBoundingClientRect()
+  if (bounds.width === 0 || bounds.height === 0) return
+
+  mapPointer.set(
+    ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+    -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
+  )
+  mapRaycaster.setFromCamera(mapPointer, camera)
+
+  const point = mapRaycaster.ray.intersectPlane(mapGroundPlane, mapGroundPoint)
   if (!point) return
 
   handleMapTargetSelect([
@@ -586,6 +608,13 @@ function handleMapPointerMissed(event: TresPointerEvent) {
     0,
     Number(point.z.toFixed(2)),
   ])
+}
+
+function suppressMapTargetSelection() {
+  suppressMapTargetClick = true
+  queueMicrotask(() => {
+    suppressMapTargetClick = false
+  })
 }
 
 function cancelMapTargetSelection() {
@@ -872,10 +901,12 @@ function selectObstacle(alertId: string) {
 }
 
 function handleObstacleClick(event: ObstacleClickPayload) {
+  suppressMapTargetSelection()
   selectObstacle(event.obstacle.id)
 }
 
 function handleRobotPartClick(event: RobotPartClickPayload) {
+  suppressMapTargetSelection()
   selectedObstacleId.value = ''
   selectedPartId.value = event.partId
   selectedPartStatus.value = event.status
@@ -1035,7 +1066,7 @@ function getPartTelemetry(partId: string) {
         </div>
 
         <div class="viewport-panel">
-          <RobotViewport :config="sceneConfig" @pointermissed="handleMapPointerMissed">
+          <RobotViewport ref="robotViewportRef" :config="sceneConfig" @click="handleViewportMapClick">
             <RobotModelViewer :config="robotConfig" @partclick="handleRobotPartClick" />
             <SensorField :config="sensorFieldConfig" @obstacleclick="handleObstacleClick" />
             <MapTargetMarkers :targets="patrolTargets" :active-target="activeTargetName" />
