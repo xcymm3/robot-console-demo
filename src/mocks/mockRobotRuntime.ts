@@ -515,6 +515,27 @@ function createReroutePath(start: Vector3Tuple, targetPosition: Vector3Tuple) {
   return findGridPath(start, targetPosition, minimumClearance)
 }
 
+function createRecoveryReroutePath(
+  position: Vector3Tuple,
+  targetPosition: Vector3Tuple,
+  previousPath: Vector3Tuple[],
+  routeProgress: number,
+) {
+  const minimumClearance = robotSafetyRadius + obstacleSafetyRadius + 0.08
+
+  for (let progress = Math.max(routeProgress - 2, 0); progress >= 0; progress -= 2) {
+    const recoveryPosition = interpolatePath(previousPath, progress)
+    const recoveryPath = createReroutePath(recoveryPosition, targetPosition)
+
+    if (!recoveryPath) continue
+
+    const combinedPath = compactPath([position, ...recoveryPath])
+    if (pathClearsStaticObstacles(combinedPath, minimumClearance)) return combinedPath
+  }
+
+  return undefined
+}
+
 function createWaypoints(robot: ConsoleRobot, path: Vector3Tuple[]): RobotWaypoint[] {
   const target = robot.currentTask?.target ?? 'Start point'
   const progress = robot.taskProgress
@@ -937,7 +958,15 @@ export class MockRobotRuntime {
 
     const target = robot.currentTask?.target ?? 'Point A'
     const targetPosition = getTargetPosition(target, robot.currentTask?.targetPosition)
-    const nextPath = path ?? createReroutePath(robot.position, targetPosition)
+    const currentRouteProgress = this.routeProgress.get(robot.id) ?? 0
+    const nextPath = path
+      ?? createReroutePath(robot.position, targetPosition)
+      ?? createRecoveryReroutePath(
+        robot.position,
+        targetPosition,
+        robot.path,
+        currentRouteProgress,
+      )
     const minimumClearance = robotSafetyRadius + obstacleSafetyRadius + 0.08
 
     if (!nextPath) {
