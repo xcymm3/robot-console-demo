@@ -5,10 +5,8 @@ import {
   AlertTriangle,
   Battery,
   CarFront,
-  ClipboardList,
   Gauge,
   Home,
-  Info,
   Languages,
   MapPin,
   MoreHorizontal,
@@ -17,7 +15,6 @@ import {
   PackageCheck,
   Play,
   Radio,
-  Radar,
   RotateCcw,
   Route,
   Signal,
@@ -107,8 +104,7 @@ interface MapTargetSelection {
 }
 
 type CommandFeedbackState = 'idle' | 'success' | 'error'
-type ActiveSheet = 'info' | 'part' | 'obstacle' | null
-type InfoTab = 'device' | 'mission'
+type ActiveSheet = 'part' | 'obstacle' | null
 
 interface CommandFeedback {
   state: CommandFeedbackState
@@ -288,9 +284,7 @@ const {
   selectedRobot,
   selectedRobotInitials,
   selectedRobotSensors: sensorStatuses,
-  selectedRobotCommandLog,
   selectedRobotObstacles: obstacleAlerts,
-  pathPlan,
   connectionState,
   connectTelemetry,
   disconnectTelemetry,
@@ -317,17 +311,12 @@ const pendingMapTarget = ref<Vector3Tuple>()
 const targetConfirmationOpen = ref(false)
 const commandMenuOpen = ref(false)
 const activeSheet = ref<ActiveSheet>(null)
-const infoTab = ref<InfoTab>('device')
 const visualRobotPose = ref<VisualRobotPose>({
   robotId: '',
   position: [0, 0, 0],
   heading: 0,
 })
 const commandFeedback = ref<CommandFeedback>({
-  state: 'idle',
-  message: '',
-})
-const alertFeedback = ref<CommandFeedback>({
   state: 'idle',
   message: '',
 })
@@ -362,14 +351,12 @@ watch(
     selectedPartStatus.value = 'normal'
     selectedObstacleId.value = ''
     commandFeedback.value = { state: 'idle', message: '' }
-    alertFeedback.value = { state: 'idle', message: '' }
     obstacleDecisionOpen.value = false
     dismissedObstacleDecisionKey.value = ''
     pendingMapTarget.value = undefined
     targetConfirmationOpen.value = false
     commandMenuOpen.value = false
     activeSheet.value = null
-    infoTab.value = 'device'
   },
 )
 
@@ -394,8 +381,6 @@ watch(
     }
   },
 )
-
-const taskProgress = computed(() => selectedRobot.value.taskProgress)
 
 const selectedVehicleProfile = computed(() => getVehicleProfile(selectedVehicleProfileId.value))
 
@@ -455,13 +440,9 @@ const canRerouteSelectedRobot = computed(() => (
   && activeAlertCount.value > 0
 ))
 
-const commandLogItems = computed(() => selectedRobotCommandLog.value.slice(0, 3))
-
-const activeAlerts = computed(() => (
-  obstacleAlerts.value.filter((alert) => alert.level === 'warning' || alert.level === 'danger')
+const activeAlertCount = computed(() => (
+  obstacleAlerts.value.filter((alert) => alert.level === 'warning' || alert.level === 'danger').length
 ))
-
-const activeAlertCount = computed(() => activeAlerts.value.length)
 
 const activeObstacleDecision = computed<RobotObstacleAlert | undefined>(() => (
   selectedRobot.value.runState === 'blocked'
@@ -894,16 +875,12 @@ function applyCommandResult(result: { ok: boolean, reason?: string }, successMes
 
 function handleAlertReroute() {
   if (!canRerouteSelectedRobot.value) {
-    alertFeedback.value = { state: 'error', message: 'No blocked route to reroute' }
     return false
   }
 
   const result = reroutePath()
 
   applyCommandResult(result, 'Reroute plan generated')
-  alertFeedback.value = result.ok
-    ? { state: 'success', message: 'Reroute plan generated' }
-    : { state: 'error', message: result.reason ?? 'Command rejected' }
 
   return result.ok
 }
@@ -917,15 +894,6 @@ function handleObstacleDecisionReroute() {
   if (handleAlertReroute()) {
     closeObstacleDecision()
   }
-}
-
-function formatCommandTime(at: number) {
-  return new Intl.DateTimeFormat('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  }).format(new Date(at))
 }
 
 function selectObstacle(alertId: string) {
@@ -951,11 +919,6 @@ function handleRobotPartClick(event: RobotPartClickPayload) {
   selectedPartId.value = event.partId
   selectedPartStatus.value = event.status
   activeSheet.value = 'part'
-}
-
-function openInfoSheet(tab: InfoTab = 'device') {
-  infoTab.value = tab
-  activeSheet.value = 'info'
 }
 
 function closeActiveSheet() {
@@ -1040,18 +1003,22 @@ function getPartTelemetry(partId: string) {
         </div>
       </div>
 
+      <div class="header-device-summary" :aria-label="t('deviceStatus')">
+        <span class="header-device-summary__metric" :title="t('battery')">
+          <Battery :size="15" />
+          <strong :class="getBatteryClass(selectedRobot.battery)">{{ selectedRobot.battery }}%</strong>
+        </span>
+        <span class="header-device-summary__metric" :title="t('speed')">
+          <Gauge :size="15" />
+          <strong>{{ selectedRobot.speed.toFixed(2) }}</strong>
+        </span>
+        <span class="header-device-summary__metric" :title="t('signal')">
+          <Signal :size="15" />
+          <strong>{{ selectedRobot.signal }}%</strong>
+        </span>
+      </div>
+
       <div class="header-actions">
-        <button
-          class="icon-button information-button"
-          type="button"
-          :title="t('deviceStatus')"
-          :aria-label="t('deviceStatus')"
-          data-testid="information-button"
-          @click="openInfoSheet()"
-        >
-          <Info :size="18" />
-          <span v-if="activeAlertCount" class="information-button__badge">{{ activeAlertCount }}</span>
-        </button>
         <div class="header-command-menu">
           <button
             class="icon-button"
@@ -1220,151 +1187,7 @@ function getPartTelemetry(partId: string) {
       @click.self="closeActiveSheet"
     >
       <section :class="['console-sheet', `is-${activeSheet}`]" role="dialog" aria-modal="true">
-        <template v-if="activeSheet === 'info'">
-          <header class="console-sheet__header">
-            <div>
-              <span class="section-kicker">{{ t('selectedUnit') }}</span>
-              <h2>{{ selectedRobot.name }}</h2>
-            </div>
-            <button class="icon-button" type="button" :title="t('closeDialog')" @click="closeActiveSheet">
-              <X :size="18" />
-            </button>
-          </header>
-
-          <div class="console-sheet__tabs" role="tablist">
-            <button
-              type="button"
-              :class="{ 'is-active': infoTab === 'device' }"
-              :aria-selected="infoTab === 'device'"
-              @click="infoTab = 'device'"
-            >
-              {{ t('deviceStatus') }}
-            </button>
-            <button
-              type="button"
-              :class="{ 'is-active': infoTab === 'mission' }"
-              :aria-selected="infoTab === 'mission'"
-              @click="infoTab = 'mission'"
-            >
-              {{ t('taskSafety') }}
-            </button>
-          </div>
-
-          <div v-if="infoTab === 'device'" class="console-sheet__content">
-            <div class="sheet-metric-grid">
-              <div>
-                <Battery :size="16" />
-                <span>{{ t('battery') }}</span>
-                <strong :class="getBatteryClass(selectedRobot.battery)">{{ selectedRobot.battery }}%</strong>
-              </div>
-              <div>
-                <Gauge :size="16" />
-                <span>{{ t('speed') }}</span>
-                <strong>{{ selectedRobot.speed.toFixed(2) }} {{ t('speedUnit') }}</strong>
-              </div>
-              <div>
-                <Signal :size="16" />
-                <span>{{ t('signal') }}</span>
-                <strong>{{ selectedRobot.signal }}%</strong>
-              </div>
-            </div>
-
-            <dl class="sheet-detail-list">
-              <div>
-                <dt>{{ t('vehicleProfile') }}</dt>
-                <dd>{{ text(selectedVehicleProfile.model) }}</dd>
-              </div>
-              <div>
-                <dt>{{ t('runState') }}</dt>
-                <dd>{{ runStateText(selectedRobot.runState) }}</dd>
-              </div>
-              <div>
-                <dt>{{ t('currentTask') }}</dt>
-                <dd>{{ text(selectedRobot.task) }}</dd>
-              </div>
-            </dl>
-
-            <section class="sheet-sensor-list" :aria-label="t('sensorStatus')">
-              <div class="sheet-section-heading">
-                <Radar :size="16" />
-                <h3>{{ t('sensorStatus') }}</h3>
-              </div>
-              <div v-for="sensor in sensorStatuses" :key="sensor.id" :class="['sheet-sensor-row', `is-${sensor.health}`]">
-                <span class="sensor-health" />
-                <strong>{{ text(sensor.name) }}</strong>
-                <span>{{ text(sensor.value) }}</span>
-              </div>
-            </section>
-          </div>
-
-          <div v-else class="console-sheet__content">
-            <section class="sheet-progress">
-              <div class="sheet-section-heading">
-                <h3>{{ t('taskProgress') }}</h3>
-                <strong>{{ taskProgress }}%</strong>
-              </div>
-              <div class="task-meter"><span :style="{ width: `${taskProgress}%` }" /></div>
-            </section>
-
-            <div class="sheet-route-summary">
-              <span><Navigation :size="15" /> {{ pathPlan.distance }}</span>
-              <span>{{ t('eta') }} {{ pathPlan.eta }}</span>
-              <span>{{ text(pathPlan.mode) }}</span>
-            </div>
-
-            <ol class="sheet-waypoint-list">
-              <li v-for="waypoint in pathPlan.waypoints" :key="waypoint.id" :class="{ 'is-reached': waypoint.reached }">
-                <span />
-                <strong>{{ text(waypoint.name) }}</strong>
-                <small>{{ text(waypoint.zone) }}</small>
-              </li>
-            </ol>
-
-            <section class="sheet-alert-section" :aria-label="t('obstacleAlerts')">
-              <div class="sheet-section-heading">
-                <AlertTriangle :size="16" />
-                <h3>{{ t('obstacleAlerts') }}</h3>
-              </div>
-              <p v-if="activeAlertCount === 0" class="sheet-empty-state">{{ text('Path clear') }}</p>
-              <button
-                v-for="alert in activeAlerts"
-                :key="alert.id"
-                type="button"
-                class="sheet-alert-row"
-                @click="selectObstacle(alert.id)"
-              >
-                <AlertTriangle :size="15" />
-                <span>{{ text(alert.label) }}</span>
-                <strong>{{ alert.distance }}</strong>
-              </button>
-              <button
-                v-if="canRerouteSelectedRobot"
-                type="button"
-                class="sheet-reroute-button"
-                @click="handleAlertReroute"
-              >
-                <Route :size="16" />
-                <span>{{ t('generateReroute') }}</span>
-              </button>
-              <p v-if="alertFeedback.message" :class="['sheet-feedback', `is-${alertFeedback.state}`]">
-                {{ text(alertFeedback.message) }}
-              </p>
-            </section>
-
-            <section class="sheet-command-log" :aria-label="t('commandLog')">
-              <div class="sheet-section-heading">
-                <ClipboardList :size="16" />
-                <h3>{{ t('commandLog') }}</h3>
-              </div>
-              <div v-for="entry in commandLogItems" :key="entry.id" class="sheet-command-log__row">
-                <span>{{ formatCommandTime(entry.at) }}</span>
-                <strong>{{ text(entry.label) }}</strong>
-              </div>
-            </section>
-          </div>
-        </template>
-
-        <template v-else-if="activeSheet === 'part' && selectedPartDetail">
+        <template v-if="activeSheet === 'part' && selectedPartDetail">
           <header class="console-sheet__header">
             <div>
               <span class="section-kicker">{{ t('component3d') }}</span>

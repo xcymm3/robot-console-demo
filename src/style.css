@@ -92,6 +92,39 @@ h3 {
   gap: 8px;
 }
 
+.header-device-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.header-device-summary__metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #9fb1ba;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.header-device-summary__metric svg {
+  color: #7bd6c8;
+}
+
+.header-device-summary__metric strong {
+  color: #edf5f6;
+  font-size: 13px;
+}
+
+.header-device-summary__metric strong.is-warning {
+  color: #f4cd77;
+}
+
+.header-device-summary__metric strong.is-critical {
+  color: #ff9d8c;
+}
+
 .console-header__identity {
   display: flex;
   min-width: 0;
@@ -1582,6 +1615,8 @@ h3 {
     min-height: 44px;
     align-items: center;
     flex-direction: row;
+    flex-wrap: wrap;
+    row-gap: 8px;
     padding: 0 0 8px;
   }
 
@@ -1610,7 +1645,24 @@ h3 {
   }
 
   .header-actions {
+    width: auto;
+    justify-content: flex-end;
+    margin-left: auto;
     gap: 5px;
+  }
+
+  .header-device-summary {
+    width: 100%;
+    justify-content: space-between;
+    order: 3;
+    margin-left: 0;
+    padding: 1px 2px 0;
+  }
+
+  .header-device-summary__metric {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
   }
 
   .header-actions .icon-button,
@@ -1818,26 +1870,6 @@ h3 {
   opacity: 0.38;
 }
 
-.information-button {
-  position: relative;
-}
-
-.information-button__badge {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  display: grid;
-  min-width: 16px;
-  height: 16px;
-  place-items: center;
-  border: 2px solid #101214;
-  border-radius: 999px;
-  color: #fff0e8;
-  background: #b9492b;
-  font-size: 10px;
-  font-weight: 800;
-}
-
 .scene-command-feedback {
   width: fit-content;
   max-width: min(86vw, 380px);
@@ -1891,68 +1923,10 @@ h3 {
   font-size: 18px;
 }
 
-.console-sheet__tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  border-bottom: 1px solid #2b353b;
-  padding: 8px 16px 0;
-}
-
-.console-sheet__tabs button {
-  min-height: 38px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  color: #94a5ae;
-  background: transparent;
-  font-size: 13px;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.console-sheet__tabs button.is-active {
-  border-bottom-color: #62d8c6;
-  color: #e5fffa;
-}
-
 .console-sheet__content {
   display: grid;
   gap: 14px;
   padding: 16px;
-}
-
-.sheet-metric-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.sheet-metric-grid > div {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 5px 7px;
-  min-height: 68px;
-  border: 1px solid #303b42;
-  border-radius: 6px;
-  padding: 10px;
-  background: #1d2429;
-}
-
-.sheet-metric-grid svg,
-.sheet-section-heading svg {
-  color: #7bd6c8;
-}
-
-.sheet-metric-grid span {
-  color: #aab8c0;
-  font-size: 11px;
-}
-
-.sheet-metric-grid strong {
-  grid-column: 1 / -1;
-  color: #eef7f8;
-  font-size: 15px;
 }
 
 .sheet-detail-list {
@@ -1989,190 +1963,6 @@ h3 {
   font-size: 13px;
   font-weight: 700;
   text-align: right;
-}
-
-.sheet-section-heading {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.sheet-section-heading h3 {
-  font-size: 14px;
-}
-
-.sheet-sensor-list,
-.sheet-alert-section,
-.sheet-command-log,
-.sheet-progress {
-  display: grid;
-  gap: 9px;
-}
-
-.sheet-sensor-row,
-.sheet-alert-row,
-.sheet-command-log__row {
-  display: grid;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  border: 1px solid #303b42;
-  border-radius: 6px;
-  padding: 8px 10px;
-  color: #dce7eb;
-  background: #1c2328;
-  font-size: 12px;
-}
-
-.sheet-sensor-row {
-  grid-template-columns: 8px minmax(0, 1fr) auto;
-}
-
-.sensor-health {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: #55cdb2;
-}
-
-.sheet-sensor-row.is-warning .sensor-health {
-  background: #e6b85c;
-}
-
-.sheet-sensor-row.is-error .sensor-health {
-  background: #d96a59;
-}
-
-.sheet-sensor-row span:last-child {
-  color: #a4b4bc;
-  text-align: right;
-}
-
-.sheet-progress .sheet-section-heading {
-  justify-content: space-between;
-}
-
-.sheet-progress .sheet-section-heading strong {
-  color: #dffaf3;
-}
-
-.sheet-route-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-
-.sheet-route-summary span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid #303b42;
-  border-radius: 999px;
-  padding: 5px 8px;
-  color: #aebfc7;
-  background: #1c2328;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.sheet-waypoint-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sheet-waypoint-list li {
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  color: #b8c7ce;
-  font-size: 12px;
-}
-
-.sheet-waypoint-list li > span {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: #6b7e87;
-}
-
-.sheet-waypoint-list li.is-reached > span {
-  background: #57caae;
-}
-
-.sheet-waypoint-list small {
-  color: #82939c;
-  font-size: 11px;
-}
-
-.sheet-empty-state {
-  margin: 0;
-  color: #9aabb4;
-  font-size: 13px;
-}
-
-.sheet-alert-row {
-  width: 100%;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  border-color: #5f4329;
-  color: #ffe0ac;
-  text-align: left;
-  cursor: pointer;
-}
-
-.sheet-alert-row:hover {
-  background: #30271b;
-}
-
-.sheet-alert-row strong {
-  color: #ffcf77;
-}
-
-.sheet-reroute-button {
-  display: inline-flex;
-  min-height: 40px;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  border: 1px solid #2f8579;
-  border-radius: 6px;
-  color: #e7fffa;
-  background: #195148;
-  font-size: 13px;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.sheet-reroute-button:hover {
-  background: #20645a;
-}
-
-.sheet-feedback {
-  margin: 0;
-  color: #baf6e7;
-  font-size: 12px;
-}
-
-.sheet-feedback.is-error {
-  color: #ffbbae;
-}
-
-.sheet-command-log__row {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
-.sheet-command-log__row span {
-  color: #8fa0aa;
-  font-variant-numeric: tabular-nums;
-}
-
-.sheet-command-log__row strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sheet-detail-content > p {
@@ -2219,12 +2009,4 @@ h3 {
     padding: 14px;
   }
 
-  .sheet-metric-grid > div {
-    min-height: 62px;
-    padding: 8px;
-  }
-
-  .sheet-metric-grid strong {
-    font-size: 13px;
-  }
 }
