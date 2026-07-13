@@ -2,7 +2,6 @@ import type { Vector3Tuple } from '@xcymm3/tres-insight'
 import { createInitialFleet } from '../data/initialFleet'
 import {
   obstacleDetectionDistanceMeters,
-  obstacleSafetyRadius,
   isPointWithinNavigableMap,
   navigableMapBounds,
   navigationCruiseSpeedMetersPerSecond,
@@ -42,7 +41,7 @@ type GridBounds = {
 
 const rerouteGridStep = 0.25
 const rerouteSearchLimit = 12000
-const rerouteCellPadding = rerouteGridStep * Math.SQRT2 * 0.5
+const rerouteClearanceMargin = 0.08
 const regularRouteProgressPerTick = 12
 const reroutedRouteProgressPerTick = 14
 
@@ -135,16 +134,82 @@ function distancePointToSegment(point: Vector3Tuple, start: Vector3Tuple, end: V
   return distanceBetween(point, projection)
 }
 
-function pathClearsObstacle(path: Vector3Tuple[], obstacle: Vector3Tuple, clearance: number) {
+function getObstacleFootprintRadius(obstacle: StaticObstacleDefinition) {
+  return Math.max(obstacle.size[0], obstacle.size[2]) / 2
+}
+
+function isPositionInsideObstacleEnvelope(
+  position: Vector3Tuple,
+  obstacle: StaticObstacleDefinition,
+  clearance: number,
+) {
+  if (obstacle.shape === 'box') {
+    const halfWidth = obstacle.size[0] / 2 + clearance
+    const halfDepth = obstacle.size[2] / 2 + clearance
+
+    return (
+      Math.abs(position[0] - obstacle.position[0]) <= halfWidth
+      && Math.abs(position[2] - obstacle.position[2]) <= halfDepth
+    )
+  }
+
+  return distanceBetween(position, obstacle.position) <= getObstacleFootprintRadius(obstacle) + clearance
+}
+
+function segmentIntersectsObstacleEnvelope(
+  start: Vector3Tuple,
+  end: Vector3Tuple,
+  obstacle: StaticObstacleDefinition,
+  clearance: number,
+) {
+  if (obstacle.shape !== 'box') {
+    return distancePointToSegment(obstacle.position, start, end) <= getObstacleFootprintRadius(obstacle) + clearance
+  }
+
+  const minX = obstacle.position[0] - obstacle.size[0] / 2 - clearance
+  const maxX = obstacle.position[0] + obstacle.size[0] / 2 + clearance
+  const minZ = obstacle.position[2] - obstacle.size[2] / 2 - clearance
+  const maxZ = obstacle.position[2] + obstacle.size[2] / 2 + clearance
+  const deltaX = end[0] - start[0]
+  const deltaZ = end[2] - start[2]
+  let enter = 0
+  let exit = 1
+  const boundaries: Array<[number, number]> = [
+    [-deltaX, start[0] - minX],
+    [deltaX, maxX - start[0]],
+    [-deltaZ, start[2] - minZ],
+    [deltaZ, maxZ - start[2]],
+  ]
+
+  for (const [direction, distance] of boundaries) {
+    if (Math.abs(direction) < 0.000001) {
+      if (distance < 0) return false
+      continue
+    }
+
+    const ratio = distance / direction
+    if (direction < 0) {
+      if (ratio > exit) return false
+      if (ratio > enter) enter = ratio
+    } else {
+      if (ratio < enter) return false
+      if (ratio < exit) exit = ratio
+    }
+  }
+
+  return true
+}
+
+function pathClearsObstacle(path: Vector3Tuple[], obstacle: StaticObstacleDefinition, clearance: number) {
   if (path.length < 2) return true
 
   return path.slice(1).every((point, index) => (
-    distancePointToSegment(obstacle, path[index], point) > clearance
+    !segmentIntersectsObstacleEnvelope(path[index], point, obstacle, clearance)
   ))
 }
 
 function pathClearsStaticObstacles(path: Vector3Tuple[], clearance: number) {
-  return staticObstacleDefinitions.every((obstacle) => pathClearsObstacle(path, obstacle.position, clearance))
+  return staticObstacleDefinitions.every((obstacle) => pathClearsObstacle(path, obstacle, clearance))
 }
 
 function remainingPathDistance(path: Vector3Tuple[], position: Vector3Tuple) {
@@ -321,7 +386,7 @@ function toWorldPosition(cell: GridCell, bounds: GridBounds): Vector3Tuple {
 
 function isPositionBlocked(position: Vector3Tuple, clearance: number) {
   return staticObstacleDefinitions.some((obstacle) => (
-    distanceBetween(position, obstacle.position) <= clearance
+    isPositionInsideObstacleEnvelope(position, obstacle, clearance)
   ))
 }
 
@@ -396,8 +461,9 @@ function findGridPath(
 
   if (bounds.width * bounds.height > rerouteSearchLimit) return undefined
 
-  // Occupancy is inflated by half a cell diagonal so every generated segment keeps clearance.
-  const occupancyClearance = clearance + rerouteCellPadding
+  // Segment validation below checks the inflated obstacle footprints, so the
+  // occupancy grid only marks cells whose centers are already unsafe.
+  const occupancyClearance = clearance
   const startCell = findNearestNavigableCell(start, bounds, occupancyClearance)
   const targetCell = findNearestNavigableCell(targetPosition, bounds, occupancyClearance)
 
@@ -507,7 +573,7 @@ function findGridPath(
 }
 
 function createReroutePath(start: Vector3Tuple, targetPosition: Vector3Tuple) {
-  const minimumClearance = robotSafetyRadius + obstacleSafetyRadius + 0.08
+  const minimumClearance = robotSafetyRadius + rerouteClearanceMargin
   const directPath = createDirectPath(start, targetPosition)
 
   if (pathClearsStaticObstacles(directPath, minimumClearance)) return directPath
@@ -521,7 +587,7 @@ function createRecoveryReroutePath(
   previousPath: Vector3Tuple[],
   routeProgress: number,
 ) {
-  const minimumClearance = robotSafetyRadius + obstacleSafetyRadius + 0.08
+  const minimumClearance = robotSafetyRadius + rerouteClearanceMargin
 
   for (let progress = Math.max(routeProgress - 2, 0); progress >= 0; progress -= 2) {
     const recoveryPosition = interpolatePath(previousPath, progress)
@@ -967,7 +1033,7 @@ export class MockRobotRuntime {
         robot.path,
         currentRouteProgress,
       )
-    const minimumClearance = robotSafetyRadius + obstacleSafetyRadius + 0.08
+    const minimumClearance = robotSafetyRadius + rerouteClearanceMargin
 
     if (!nextPath) {
       return makeResult(false, 'No safe reroute path found')
