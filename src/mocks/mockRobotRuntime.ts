@@ -3,7 +3,9 @@ import { createInitialFleet } from '../data/initialFleet'
 import {
   obstacleDetectionDistanceMeters,
   obstacleSafetyRadius,
-  mapBounds,
+  isPointWithinNavigableMap,
+  navigableMapBounds,
+  navigationCruiseSpeedMetersPerSecond,
   robotSafetyRadius,
   startPoint,
   targetPositions,
@@ -285,22 +287,12 @@ function createDirectPath(start: Vector3Tuple, targetPosition: Vector3Tuple): Ve
   return compactPath([start, targetPosition])
 }
 
-function createRerouteBounds(
-  start: Vector3Tuple,
-  targetPosition: Vector3Tuple,
-  clearance: number,
-): GridBounds {
-  const padding = clearance + rerouteGridStep
-  const minX = Math.min(mapBounds.minX, start[0], targetPosition[0]) - padding
-  const maxX = Math.max(mapBounds.maxX, start[0], targetPosition[0]) + padding
-  const minZ = Math.min(mapBounds.minZ, start[2], targetPosition[2]) - padding
-  const maxZ = Math.max(mapBounds.maxZ, start[2], targetPosition[2]) + padding
-
+function createRerouteBounds(): GridBounds {
   return {
-    minX,
-    minZ,
-    width: Math.ceil((maxX - minX) / rerouteGridStep) + 1,
-    height: Math.ceil((maxZ - minZ) / rerouteGridStep) + 1,
+    minX: navigableMapBounds.minX,
+    minZ: navigableMapBounds.minZ,
+    width: Math.round((navigableMapBounds.maxX - navigableMapBounds.minX) / rerouteGridStep) + 1,
+    height: Math.round((navigableMapBounds.maxZ - navigableMapBounds.minZ) / rerouteGridStep) + 1,
   }
 }
 
@@ -400,7 +392,7 @@ function findGridPath(
   targetPosition: Vector3Tuple,
   clearance: number,
 ) {
-  const bounds = createRerouteBounds(start, targetPosition, clearance)
+  const bounds = createRerouteBounds()
 
   if (bounds.width * bounds.height > rerouteSearchLimit) return undefined
 
@@ -779,6 +771,15 @@ export class MockRobotRuntime {
     if (robot.runState === 'blocked') return makeResult(false, 'Reroute required before new dispatch')
 
     const previousTaskId = robot.currentTask?.id
+    const targetPosition = getTargetPosition(input.target, input.targetPosition)
+    const nextPath = input.path ?? createDirectPath(robot.position, targetPosition)
+
+    if (
+      !isPointWithinNavigableMap(targetPosition)
+      || !nextPath.every((position) => isPointWithinNavigableMap(position))
+    ) {
+      return makeResult(false, 'Target outside navigable map')
+    }
 
     const now = Date.now()
     const task: RobotTask = {
@@ -798,10 +799,7 @@ export class MockRobotRuntime {
     robot.mode = 'Autonomous'
     robot.speed = 0
     robot.location = 'Patrol aisle'
-    robot.path = input.path ?? createDirectPath(
-      robot.position,
-      getTargetPosition(input.target, input.targetPosition),
-    )
+    robot.path = nextPath
     robot.heading = samplePath(robot.path, 0, robot.heading).heading
     resetObstaclesToMap(robot)
     robot.waypoints = createWaypoints(robot, robot.path)
@@ -1139,7 +1137,7 @@ export class MockRobotRuntime {
     }
 
     const routeProgress = this.routeProgress.get(robot.id) ?? 0
-    robot.speed = round(1.35 + wave(this.sequence, 0.28) * 0.16, 2)
+    robot.speed = round(navigationCruiseSpeedMetersPerSecond + wave(this.sequence, 0.28) * 0.16, 2)
     robot.signal = Math.round(clamp(robot.signal + wave(this.sequence, 0.19) * 1.8, 78, 100))
     robot.temperature = round(clamp(robot.temperature + wave(this.sequence, 0.21) * 0.35, 30, 46), 1)
     robot.battery = round(clamp(robot.battery - 0.04, 0, 100), 1)

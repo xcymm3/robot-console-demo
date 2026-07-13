@@ -40,6 +40,8 @@ import {
 import MapTargetMarkers from './components/MapTargetMarkers.vue'
 import MapTargetPicker from './components/MapTargetPicker.vue'
 import {
+  isPointWithinNavigableMap,
+  navigationCruiseSpeedMetersPerSecond,
   obstacleSafetyRadius,
   patrolTargets,
   robotSafetyRadius,
@@ -411,7 +413,7 @@ const selectedMapTarget = computed<MapTargetSelection | undefined>(() => {
     position,
     label: patrolTarget?.name ?? formatMapTargetLabel(position),
     distanceMeters,
-    etaSeconds: Math.max(Math.ceil(distanceMeters / 0.86), 1),
+    etaSeconds: Math.max(Math.ceil(distanceMeters / navigationCruiseSpeedMetersPerSecond), 1),
     viaPoints,
   }
 })
@@ -598,6 +600,11 @@ function handleMapTargetSelect(position: Vector3Tuple) {
 
   const patrolTarget = findPatrolTarget(position)
   const targetPosition = patrolTarget?.position ?? position
+  if (!isPointWithinNavigableMap(targetPosition)) {
+    applyCommandResult({ ok: false, reason: 'Target outside navigable map' }, 'Task dispatched')
+    return
+  }
+
   const obstacle = getStaticObstacleWithinRadius(
     targetPosition,
     robotSafetyRadius + obstacleSafetyRadius + 0.08,

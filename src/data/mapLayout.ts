@@ -13,10 +13,10 @@ export interface PatrolTargetMarker {
 export const startPoint: Vector3Tuple = [0, 0, 0]
 
 export const mapBounds = {
-  minX: -1.2,
-  maxX: 8.4,
-  minZ: -4.8,
-  maxZ: 3.2,
+  minX: -6,
+  maxX: 6,
+  minZ: -6,
+  maxZ: 6,
 }
 
 export const mapCenter: Vector3Tuple = [
@@ -44,7 +44,7 @@ export const pointATarget: PatrolTargetMarker = {
   label: 'A',
   name: 'Point A',
   zone: 'Inspection target',
-  position: [5.2, 0, 2.05],
+  position: [4.35, 0, 2.1],
   color: '#38bdf8',
 }
 
@@ -53,7 +53,7 @@ export const pointBTarget: PatrolTargetMarker = {
   label: 'B',
   name: 'Point B',
   zone: 'Inspection target',
-  position: [5.2, 0, -2.05],
+  position: [3.2, 0, -2.5],
   color: '#a3e635',
 }
 
@@ -62,12 +62,8 @@ export const cornerTarget: PatrolTargetMarker = {
   label: 'C',
   name: 'Corner inspection point',
   zone: 'Right-angle aisle',
-  position: [5.8, 0, -3.25],
+  position: [3.2, 0, -3.85],
   color: '#f472b6',
-  viaPoints: [
-    [0, 0, -4.3],
-    [5.8, 0, -4.3],
-  ],
 }
 
 export const patrolTargets: PatrolTargetMarker[] = [
@@ -86,13 +82,21 @@ export const targetPositions: Record<string, Vector3Tuple> = {
 
 export const obstaclePositions: Record<string, Vector3Tuple> = {
   'Point A': [2.85, 0.24, 1.05],
-  'Point B': [2.85, 0.24, -1.05],
 }
 
 export const robotSafetyRadius = 0.72
 export const obstacleSafetyRadius = 0.62
 export const routeClearanceMargin = 0.22
 export const sensorWarningMargin = 0.28
+export const navigationCruiseSpeedMetersPerSecond = 1.35
+
+// The visual grid spans -6 to 6. Reserve a footprint-width inset for the AMR center.
+export const navigableMapBounds = {
+  minX: -5.25,
+  maxX: 5.25,
+  minZ: -5.25,
+  maxZ: 5.25,
+}
 
 export const routeSafetyClearance = robotSafetyRadius + obstacleSafetyRadius + routeClearanceMargin
 export const obstacleDetectionDistanceMeters = (
@@ -105,5 +109,14 @@ export function isPointWithinMapBounds(position: Vector3Tuple) {
     && position[0] <= mapBounds.maxX
     && position[2] >= mapBounds.minZ
     && position[2] <= mapBounds.maxZ
+  )
+}
+
+export function isPointWithinNavigableMap(position: Vector3Tuple) {
+  return (
+    position[0] >= navigableMapBounds.minX
+    && position[0] <= navigableMapBounds.maxX
+    && position[2] >= navigableMapBounds.minZ
+    && position[2] <= navigableMapBounds.maxZ
   )
 }
