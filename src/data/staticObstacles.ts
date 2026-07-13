@@ -55,6 +55,12 @@ export function getStaticObstacleById(id: string) {
   return staticObstacleDefinitions.find((obstacle) => obstacle.id === id)
 }
 
+export function getStaticObstacleWithinRadius(position: Vector3Tuple, radius: number) {
+  return staticObstacleDefinitions.find((obstacle) => (
+    distanceBetween(position, obstacle.position) <= radius
+  ))
+}
+
 export function createStaticObstacleAlerts(robotPosition: Vector3Tuple): RobotObstacleAlert[] {
   return staticObstacleDefinitions.map((obstacle) => createStaticObstacleAlert(robotPosition, obstacle.target))
 }

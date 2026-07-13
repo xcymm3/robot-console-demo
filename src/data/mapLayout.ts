@@ -11,6 +11,24 @@ export interface PatrolTargetMarker {
 
 export const startPoint: Vector3Tuple = [0, 0, 0]
 
+export const mapBounds = {
+  minX: -0.8,
+  maxX: 6.4,
+  minZ: -3.2,
+  maxZ: 3.2,
+}
+
+export const mapCenter: Vector3Tuple = [
+  (mapBounds.minX + mapBounds.maxX) / 2,
+  0,
+  (mapBounds.minZ + mapBounds.maxZ) / 2,
+]
+
+export const mapSize: [number, number] = [
+  mapBounds.maxX - mapBounds.minX,
+  mapBounds.maxZ - mapBounds.minZ,
+]
+
 export const startTarget: PatrolTargetMarker = {
   id: 'start-point',
   label: 'S',
@@ -64,3 +82,12 @@ export const routeSafetyClearance = robotSafetyRadius + obstacleSafetyRadius + r
 export const obstacleDetectionDistanceMeters = (
   robotSafetyRadius + obstacleSafetyRadius + sensorWarningMargin
 ) * 10
+
+export function isPointWithinMapBounds(position: Vector3Tuple) {
+  return (
+    position[0] >= mapBounds.minX
+    && position[0] <= mapBounds.maxX
+    && position[2] >= mapBounds.minZ
+    && position[2] <= mapBounds.maxZ
+  )
+}

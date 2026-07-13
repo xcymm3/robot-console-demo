@@ -37,6 +37,7 @@ export interface DispatchTaskInput {
   type: RobotTaskType
   title: string
   target: string
+  targetPosition?: Vector3Tuple
   priority?: RobotTaskPriority
   path?: Vector3Tuple[]
 }
@@ -72,12 +73,8 @@ function createCommandId(robotId: string, command: RobotCommandType, at: number)
   return `${robotId}-${command}-${at}`
 }
 
-function getTargetPosition(target: string) {
-  return targetPositions[target] ?? targetPositions['Point A']
-}
-
-function getObstaclePosition(target: string) {
-  return getStaticObstacleForTarget(target)?.position ?? getStaticObstacleForTarget('Point A')!.position
+function getTargetPosition(target: string, targetPosition?: Vector3Tuple) {
+  return targetPosition ?? targetPositions[target] ?? targetPositions['Point A']
 }
 
 function pathDistance(path: Vector3Tuple[]) {
@@ -273,12 +270,16 @@ function samplePath(path: Vector3Tuple[], progress: number, fallbackHeading = 0)
   }
 }
 
-function createDirectPath(start: Vector3Tuple, target: string): Vector3Tuple[] {
-  return compactPath([start, getTargetPosition(target)])
+function createDirectPath(start: Vector3Tuple, targetPosition: Vector3Tuple): Vector3Tuple[] {
+  return compactPath([start, targetPosition])
 }
 
-function createReroutePath(start: Vector3Tuple, target: string, blockingObstacle = getObstaclePosition(target)): Vector3Tuple[] {
-  const end = getTargetPosition(target)
+function createReroutePath(
+  start: Vector3Tuple,
+  targetPosition: Vector3Tuple,
+  blockingObstacle = staticObstacleDefinitions[0]?.position ?? start,
+): Vector3Tuple[] {
+  const end = targetPosition
   const minimumClearance = robotSafetyRadius + obstacleSafetyRadius + 0.08
   const directPath = compactPath([start, end])
 
@@ -606,6 +607,7 @@ export class MockRobotRuntime {
       type: input.type,
       title: input.title,
       target: input.target,
+      targetPosition: input.targetPosition,
       priority: input.priority ?? 'normal',
       createdAt: now,
     }
@@ -617,7 +619,10 @@ export class MockRobotRuntime {
     robot.mode = 'Autonomous'
     robot.speed = 0
     robot.location = 'Patrol aisle'
-    robot.path = input.path ?? createDirectPath(robot.position, input.target)
+    robot.path = input.path ?? createDirectPath(
+      robot.position,
+      getTargetPosition(input.target, input.targetPosition),
+    )
     robot.heading = samplePath(robot.path, 0, robot.heading).heading
     resetObstaclesToMap(robot)
     robot.waypoints = createWaypoints(robot, robot.path)
@@ -753,8 +758,9 @@ export class MockRobotRuntime {
     if (robot.runState !== 'blocked' && !path) return makeResult(false, 'No blocked route to reroute')
 
     const target = robot.currentTask?.target ?? 'Point A'
+    const targetPosition = getTargetPosition(target, robot.currentTask?.targetPosition)
     const blockingObstacle = getActiveBlockingObstacle(robot) ?? getStaticObstacleForTarget(target)
-    const nextPath = path ?? createReroutePath(robot.position, target, blockingObstacle?.position)
+    const nextPath = path ?? createReroutePath(robot.position, targetPosition, blockingObstacle?.position)
     const minimumClearance = robotSafetyRadius + obstacleSafetyRadius + 0.08
 
     if (!pathClearsStaticObstacles(nextPath, minimumClearance)) {
@@ -867,6 +873,7 @@ export class MockRobotRuntime {
 
     const taskId = robot.currentTask?.id
     const target = robot.currentTask?.target ?? 'Point A'
+    const targetPosition = getTargetPosition(target, robot.currentTask?.targetPosition)
     const isRerouted = taskId ? this.reroutedTaskIds.has(taskId) : false
     const currentRouteProgress = this.routeProgress.get(robot.id) ?? 0
     const nextRouteProgress = clamp(currentRouteProgress + (isRerouted ? 9 : 7), 0, 100)
@@ -898,7 +905,7 @@ export class MockRobotRuntime {
     this.routeProgress.set(robot.id, nextRouteProgress)
 
     if (nextRouteProgress >= 100) {
-      robot.position = getTargetPosition(target)
+      robot.position = targetPosition
       robot.heading = nextSample.heading
       robot.runState = 'arrived'
       robot.task = `Arrived at ${target}`

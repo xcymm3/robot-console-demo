@@ -10,14 +10,17 @@ import {
   CircleStop,
   ClipboardList,
   Gauge,
+  Home,
   Languages,
   MapPin,
+  MoreHorizontal,
   Navigation,
   Pause,
   PackageCheck,
   Play,
   Radio,
   Radar,
+  RotateCcw,
   Route,
   Signal,
   Thermometer,
@@ -40,7 +43,14 @@ import {
   getRobotLidarPartStatus,
 } from './adapters/tresInsightScene'
 import MapTargetMarkers from './components/MapTargetMarkers.vue'
-import { patrolTargets } from './data/mapLayout'
+import MapTargetPicker from './components/MapTargetPicker.vue'
+import {
+  isPointWithinMapBounds,
+  obstacleSafetyRadius,
+  patrolTargets,
+  robotSafetyRadius,
+} from './data/mapLayout'
+import { getStaticObstacleWithinRadius } from './data/staticObstacles'
 import {
   getVehicleProfile,
   vehicleProfiles,
@@ -88,6 +98,13 @@ interface PoseAnimation {
   toPosition: Vector3Tuple
   fromHeading: number
   toHeading: number
+}
+
+interface MapTargetSelection {
+  position: Vector3Tuple
+  label: string
+  distanceMeters: number
+  etaSeconds: number
 }
 
 interface TaskPreset {
@@ -311,13 +328,13 @@ const {
   taskSteps,
   pathPlan,
   connectionState,
-  messageCount,
   connectTelemetry,
   disconnectTelemetry,
   dispatchTask,
   pauseTask,
   resumeTask,
   returnToDock,
+  resetTask,
   confirmSafetyHold,
   reroutePath,
 } = fleet
@@ -333,6 +350,9 @@ const selectedPartStatus = ref<RobotPartStatus>('normal')
 const selectedObstacleId = ref('')
 const selectedVehicleProfileId = ref<VehicleProfileId>('patrol')
 const selectedTaskPresetId = ref(taskPresets[0].id)
+const pendingMapTarget = ref<Vector3Tuple>()
+const targetConfirmationOpen = ref(false)
+const commandMenuOpen = ref(false)
 const visualRobotPose = ref<VisualRobotPose>({
   robotId: '',
   position: [0, 0, 0],
@@ -375,6 +395,9 @@ watch(
     alertFeedback.value = { state: 'idle', message: '' }
     obstacleDecisionOpen.value = false
     dismissedObstacleDecisionKey.value = ''
+    pendingMapTarget.value = undefined
+    targetConfirmationOpen.value = false
+    commandMenuOpen.value = false
   },
 )
 
@@ -403,6 +426,30 @@ const selectedVehicleProfile = computed(() => getVehicleProfile(selectedVehicleP
 
 const selectedTaskPreset = computed(() => (
   taskPresets.find((preset) => preset.id === selectedTaskPresetId.value) ?? taskPresets[0]
+))
+
+const selectedMapTarget = computed<MapTargetSelection | undefined>(() => {
+  const position = pendingMapTarget.value
+  if (!position) return undefined
+
+  const distanceMeters = distanceBetweenPositions(selectedRobot.value.position, position) * 10
+
+  return {
+    position,
+    label: formatMapTargetLabel(position),
+    distanceMeters,
+    etaSeconds: Math.max(Math.ceil(distanceMeters / 0.86), 1),
+  }
+})
+
+const mapTargetMarkerPosition = computed(() => (
+  pendingMapTarget.value ?? selectedRobot.value.currentTask?.targetPosition
+))
+
+const displayedPath = computed(() => (
+  pendingMapTarget.value
+    ? [selectedRobot.value.position, pendingMapTarget.value]
+    : selectedRobot.value.path
 ))
 
 const latestCommandLabel = computed(() => selectedRobotCommandLog.value[0]?.label ?? 'No command yet')
@@ -519,10 +566,10 @@ const sensorFieldConfig = computed(() => createSensorFieldConfig({
   vehicleProfile: selectedVehicleProfile.value,
   sensors: sensorStatuses.value,
   obstacles: obstacleAlerts.value,
-  path: selectedRobot.value.path,
+  path: displayedPath.value,
 }))
 
-const activeTargetName = computed(() => selectedRobot.value.currentTask?.target ?? selectedTaskPreset.value.target)
+const activeTargetName = computed(() => selectedRobot.value.currentTask?.target ?? 'Start point')
 
 function copyPosition(position: Vector3Tuple): Vector3Tuple {
   return [position[0], position[1], position[2]]
@@ -534,6 +581,81 @@ function distanceBetweenPositions(a: Vector3Tuple, b: Vector3Tuple) {
   const dz = a[2] - b[2]
 
   return Math.sqrt(dx * dx + dy * dy + dz * dz)
+}
+
+function formatMapTargetLabel(position: Vector3Tuple) {
+  return `Map target X ${position[0].toFixed(1)} / Z ${position[2].toFixed(1)}`
+}
+
+function formatTargetEta(totalSeconds: number) {
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+
+  return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
+}
+
+function handleMapTargetSelect(position: Vector3Tuple) {
+  if (!canDispatchTask.value) {
+    applyCommandResult({ ok: false, reason: 'AMR is already executing a task' }, 'Task dispatched')
+    return
+  }
+
+  if (!isPointWithinMapBounds(position)) {
+    applyCommandResult({ ok: false, reason: 'Target outside navigable map' }, 'Task dispatched')
+    return
+  }
+
+  const obstacle = getStaticObstacleWithinRadius(
+    position,
+    robotSafetyRadius + obstacleSafetyRadius + 0.08,
+  )
+  if (obstacle) {
+    applyCommandResult({ ok: false, reason: 'Target is inside obstacle safety envelope' }, 'Task dispatched')
+    return
+  }
+
+  pendingMapTarget.value = position
+  selectedPartId.value = ''
+  selectedPartStatus.value = 'normal'
+  selectedObstacleId.value = ''
+  targetConfirmationOpen.value = true
+}
+
+function cancelMapTargetSelection() {
+  pendingMapTarget.value = undefined
+  targetConfirmationOpen.value = false
+}
+
+function confirmMapTargetSelection() {
+  const target = selectedMapTarget.value
+  if (!target) return
+
+  const result = dispatchTask({
+    type: 'move',
+    title: 'Navigate to map target',
+    target: target.label,
+    targetPosition: target.position,
+    priority: 'normal',
+  })
+
+  applyCommandResult(result, 'Task dispatched')
+
+  if (result.ok) {
+    pendingMapTarget.value = undefined
+    targetConfirmationOpen.value = false
+  }
+}
+
+function handleReturnToStart() {
+  commandMenuOpen.value = false
+  cancelMapTargetSelection()
+  applyCommandResult(returnToDock(), 'Return command accepted')
+}
+
+function handleResetTask() {
+  commandMenuOpen.value = false
+  cancelMapTargetSelection()
+  applyCommandResult(resetTask(), 'Task reset')
 }
 
 function interpolateHeading(from: number, to: number, progress: number) {
@@ -688,16 +810,6 @@ function toPercent(value: number, max: number) {
   return `${Math.min(Math.round((value / max) * 100), 100)}%`
 }
 
-function connectionText(state: typeof connectionState.value) {
-  const labels = {
-    connecting: 'Connecting',
-    live: 'Live',
-    reconnecting: 'Reconnecting',
-  }
-
-  return text(labels[state])
-}
-
 function statusText(status: string) {
   const labels: Record<string, string> = {
     online: 'Online',
@@ -841,21 +953,6 @@ function handleRobotPartClick(event: RobotPartClickPayload) {
   selectedPartStatus.value = event.status
 }
 
-function handleViewportClick(event: MouseEvent) {
-  if (!(event.target instanceof HTMLCanvasElement)) return
-
-  const rect = event.target.getBoundingClientRect()
-  const x = (event.clientX - rect.left) / rect.width
-  const y = (event.clientY - rect.top) / rect.height
-  const partId = inferPartFromViewportPoint(x, y)
-
-  if (!partId) return
-
-  selectedObstacleId.value = ''
-  selectedPartId.value = partId
-  selectedPartStatus.value = getPartStatus(partId)
-}
-
 function alertLevelText(level: AlertLevel) {
   const labels: Record<AlertLevel, string> = {
     normal: 'Normal',
@@ -884,23 +981,6 @@ function formatObstaclePosition(alert: RobotObstacleAlert) {
   if (!alert.position) return '--'
 
   return `X ${alert.position[0].toFixed(2)} / Z ${alert.position[2].toFixed(2)}`
-}
-
-function inferPartFromViewportPoint(x: number, y: number) {
-  if (x < 0.36 || x > 0.64 || y < 0.32 || y > 0.74) return ''
-  if (y < 0.44) return 'lidar'
-  if (y < 0.53) return 'head'
-  if (y < 0.63) return 'body'
-  if (x < 0.47) return 'left-wheel'
-  if (x > 0.53) return 'right-wheel'
-  return 'base'
-}
-
-function getPartStatus(partId: string): RobotPartStatus {
-  if (partId === 'lidar') return lidarPartStatus.value ?? 'normal'
-  if (selectedRobot.value.status === 'offline') return 'offline'
-  if (selectedRobot.value.status === 'warning' && (partId === 'body' || partId === 'base')) return 'warning'
-  return 'normal'
 }
 
 function getPartTelemetry(partId: string) {
@@ -943,11 +1023,43 @@ function getPartTelemetry(partId: string) {
 <template>
   <main class="console-shell">
     <header class="console-header">
-      <div>
-        <p class="eyebrow">{{ t('appEyebrow') }}</p>
-        <h1>{{ t('appTitle') }}</h1>
+      <div class="console-header__identity">
+        <div class="robot-avatar console-header__avatar">{{ selectedRobotInitials }}</div>
+        <div>
+          <h1>{{ selectedRobot.name }}</h1>
+          <p>{{ runStateText(selectedRobot.runState) }}</p>
+        </div>
       </div>
       <div class="header-actions">
+        <div class="header-command-menu">
+          <button
+            class="icon-button"
+            type="button"
+            :title="t('robotCommand')"
+            :aria-label="t('robotCommand')"
+            @click="commandMenuOpen = !commandMenuOpen"
+          >
+            <MoreHorizontal :size="19" />
+          </button>
+          <div v-if="commandMenuOpen" class="header-command-menu__popover">
+            <button
+              type="button"
+              :disabled="!canControlSelectedRobot"
+              @click="handleReturnToStart"
+            >
+              <Home :size="16" />
+              <span>{{ t('returnToDockAction') }}</span>
+            </button>
+            <button
+              type="button"
+              :disabled="!canControlSelectedRobot"
+              @click="handleResetTask"
+            >
+              <RotateCcw :size="16" />
+              <span>{{ t('resetTaskAction') }}</span>
+            </button>
+          </div>
+        </div>
         <button
           class="language-toggle"
           type="button"
@@ -960,7 +1072,7 @@ function getPartTelemetry(partId: string) {
         </button>
         <span :class="['status-chip', 'stream-chip', `is-${connectionState}`]">
           <Radio :size="15" />
-          {{ t('mockWebSocket') }} {{ connectionText(connectionState) }} · {{ messageCount }} {{ t('frames') }}
+          {{ statusText(selectedRobot.status) }}
         </span>
       </div>
     </header>
@@ -979,11 +1091,16 @@ function getPartTelemetry(partId: string) {
           </div>
         </div>
 
-        <div class="viewport-panel" @click="handleViewportClick">
+        <div class="viewport-panel">
           <RobotViewport :config="sceneConfig">
             <RobotModelViewer :config="robotConfig" @partclick="handleRobotPartClick" />
             <SensorField :config="sensorFieldConfig" @obstacleclick="handleObstacleClick" />
             <MapTargetMarkers :targets="patrolTargets" :active-target="activeTargetName" />
+            <MapTargetPicker
+              :preview-position="mapTargetMarkerPosition"
+              :disabled="!canDispatchTask"
+              @select="handleMapTargetSelect"
+            />
 
             <template #overlay>
               <div v-if="selectedPartDetail" class="part-overlay" data-testid="part-detail-overlay">
@@ -1004,6 +1121,44 @@ function getPartTelemetry(partId: string) {
               </div>
             </template>
           </RobotViewport>
+        </div>
+      </section>
+
+      <section class="mobile-command-rail" :aria-label="t('robotCommand')">
+        <div class="mobile-command-rail__models" :aria-label="t('vehicleProfile')">
+          <button
+            v-for="profile in vehicleProfiles"
+            :key="profile.id"
+            type="button"
+            :class="{ 'is-active': selectedVehicleProfileId === profile.id }"
+            :aria-pressed="selectedVehicleProfileId === profile.id"
+            :title="text(profile.name)"
+            @click="selectVehicleProfile(profile.id)"
+          >
+            <CarFront v-if="profile.id === 'patrol'" :size="18" />
+            <Wrench v-else-if="profile.id === 'manipulator'" :size="18" />
+            <PackageCheck v-else :size="18" />
+          </button>
+        </div>
+        <div class="mobile-command-rail__controls">
+          <button
+            type="button"
+            :disabled="!canPauseTask"
+            :title="t('pauseTask')"
+            :aria-label="t('pauseTask')"
+            @click="handlePauseTask"
+          >
+            <Pause :size="19" />
+          </button>
+          <button
+            type="button"
+            :disabled="!canResumeTask"
+            :title="t('resumeTask')"
+            :aria-label="t('resumeTask')"
+            @click="handleResumeTask"
+          >
+            <Play :size="19" />
+          </button>
         </div>
       </section>
 
@@ -1375,6 +1530,67 @@ function getPartTelemetry(partId: string) {
       </article>
     </section>
   </main>
+
+  <Teleport to="body">
+    <div
+      v-if="targetConfirmationOpen && selectedMapTarget"
+      class="target-confirmation-backdrop"
+      data-testid="target-confirmation-dialog"
+    >
+      <section
+        class="target-confirmation-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="target-confirmation-title"
+      >
+        <header>
+          <div>
+            <span class="section-kicker">{{ t('target') }}</span>
+            <h2 id="target-confirmation-title">{{ t('confirmDestination') }}</h2>
+          </div>
+          <button
+            class="icon-button"
+            type="button"
+            :title="t('closeDialog')"
+            :aria-label="t('closeDialog')"
+            @click="cancelMapTargetSelection"
+          >
+            <X :size="18" />
+          </button>
+        </header>
+
+        <div class="target-confirmation-dialog__target">
+          <MapPin :size="18" />
+          <strong>{{ text(selectedMapTarget.label) }}</strong>
+        </div>
+
+        <dl>
+          <div>
+            <dt>{{ t('position') }}</dt>
+            <dd>X {{ selectedMapTarget.position[0].toFixed(2) }} / Z {{ selectedMapTarget.position[2].toFixed(2) }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('distance') }}</dt>
+            <dd>{{ selectedMapTarget.distanceMeters.toFixed(1) }} m</dd>
+          </div>
+          <div>
+            <dt>{{ t('eta') }}</dt>
+            <dd>{{ formatTargetEta(selectedMapTarget.etaSeconds) }}</dd>
+          </div>
+        </dl>
+
+        <div class="target-confirmation-dialog__actions">
+          <button type="button" @click="cancelMapTargetSelection">
+            {{ t('cancelTarget') }}
+          </button>
+          <button type="button" data-testid="confirm-map-target-button" @click="confirmMapTargetSelection">
+            <Navigation :size="17" />
+            <span>{{ t('navigateToTarget') }}</span>
+          </button>
+        </div>
+      </section>
+    </div>
+  </Teleport>
 
   <Teleport to="body">
     <div

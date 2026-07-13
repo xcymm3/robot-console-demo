@@ -41,6 +41,7 @@ export interface RobotTask {
   type: RobotTaskType
   title: string
   target: string
+  targetPosition?: Vector3Tuple
   priority: RobotTaskPriority
   createdAt: number
 }

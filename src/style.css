@@ -92,6 +92,78 @@ h3 {
   gap: 8px;
 }
 
+.console-header__identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.console-header__avatar {
+  width: 38px;
+  height: 38px;
+  font-size: 13px;
+}
+
+.console-header__identity h1 {
+  font-size: 18px;
+}
+
+.console-header__identity p {
+  margin: 3px 0 0;
+  overflow: hidden;
+  color: #92a6b0;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-command-menu {
+  position: relative;
+}
+
+.header-command-menu__popover {
+  position: absolute;
+  z-index: 45;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 132px;
+  border: 1px solid #344149;
+  border-radius: 8px;
+  padding: 5px;
+  background: #192025;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.32);
+}
+
+.header-command-menu__popover button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 5px;
+  padding: 9px;
+  color: #dce8ec;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 750;
+  text-align: left;
+  cursor: pointer;
+}
+
+.header-command-menu__popover button:hover:not(:disabled) {
+  background: #263238;
+}
+
+.header-command-menu__popover button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.mobile-command-rail {
+  display: none;
+}
+
 .language-toggle {
   display: inline-flex;
   align-items: center;
@@ -1381,5 +1453,301 @@ h3 {
 
   .safety-decision-dialog__actions button {
     width: 100%;
+  }
+}
+
+.target-confirmation-backdrop {
+  position: fixed;
+  z-index: 85;
+  inset: 0;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(3, 7, 10, 0.54);
+}
+
+.target-confirmation-dialog {
+  display: grid;
+  width: min(100%, 410px);
+  gap: 14px;
+  border: 1px solid #385058;
+  border-radius: 8px;
+  padding: 16px;
+  color: #dce7eb;
+  background: #171d21;
+  box-shadow: 0 -16px 36px rgba(0, 0, 0, 0.38);
+}
+
+.target-confirmation-dialog header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.target-confirmation-dialog h2 {
+  font-size: 18px;
+}
+
+.target-confirmation-dialog__target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #3e574d;
+  border-radius: 6px;
+  padding: 11px;
+  color: #f9dc78;
+  background: #242518;
+  font-size: 14px;
+}
+
+.target-confirmation-dialog dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.target-confirmation-dialog dl div {
+  min-width: 0;
+  border: 1px solid #2e3a41;
+  border-radius: 6px;
+  padding: 9px;
+  background: #11171b;
+}
+
+.target-confirmation-dialog dt {
+  margin-bottom: 5px;
+  color: #899da8;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.target-confirmation-dialog dd {
+  margin: 0;
+  overflow: hidden;
+  color: #edf4f5;
+  font-size: 12px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.target-confirmation-dialog__actions {
+  display: grid;
+  grid-template-columns: 0.8fr 1.2fr;
+  gap: 8px;
+}
+
+.target-confirmation-dialog__actions button {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid #3b4950;
+  border-radius: 6px;
+  color: #d8e3e7;
+  background: #20282d;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.target-confirmation-dialog__actions button:last-child {
+  border-color: #3c887d;
+  color: #e8fffb;
+  background: #195149;
+}
+
+@media (max-width: 760px) {
+  html,
+  body,
+  #app {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .console-shell {
+    height: 100dvh;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 8px;
+    overflow: hidden;
+    padding: 10px 10px max(10px, env(safe-area-inset-bottom));
+  }
+
+  .console-header {
+    min-height: 44px;
+    align-items: center;
+    flex-direction: row;
+    padding: 0 0 8px;
+  }
+
+  .console-header__identity {
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .console-header__avatar {
+    width: 32px;
+    height: 32px;
+    font-size: 11px;
+  }
+
+  .console-header__identity h1 {
+    font-size: 16px;
+  }
+
+  .console-header__identity p {
+    max-width: 118px;
+    font-size: 10px;
+  }
+
+  .console-header__identity .run-state-pill {
+    display: none;
+  }
+
+  .header-actions {
+    gap: 5px;
+  }
+
+  .header-actions .icon-button,
+  .language-toggle {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    padding: 0;
+  }
+
+  .language-toggle span {
+    font-size: 11px;
+  }
+
+  .stream-chip {
+    min-width: 58px;
+    height: 34px;
+    justify-content: center;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  .workspace-grid {
+    display: grid;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 8px;
+    overflow: hidden;
+  }
+
+  .scene-panel {
+    min-height: 0;
+    border-radius: 7px;
+  }
+
+  .scene-toolbar {
+    min-height: 48px;
+    align-items: center;
+    flex-direction: row;
+    padding: 8px 10px;
+  }
+
+  .scene-toolbar .section-kicker {
+    display: none;
+  }
+
+  .scene-toolbar h2 {
+    font-size: 15px;
+  }
+
+  .scene-meta {
+    max-width: 58%;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+
+  .scene-meta span {
+    overflow: hidden;
+    padding: 4px 6px;
+    font-size: 10px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .viewport-panel {
+    min-height: 0;
+  }
+
+  .status-panel,
+  .operations-grid {
+    display: none;
+  }
+
+  .mobile-command-rail {
+    display: flex;
+    min-height: 56px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border: 1px solid #2c383e;
+    border-radius: 7px;
+    padding: 6px;
+    background: #171d21;
+  }
+
+  .mobile-command-rail__models,
+  .mobile-command-rail__controls {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .mobile-command-rail button {
+    display: inline-grid;
+    width: 42px;
+    height: 42px;
+    place-items: center;
+    border: 1px solid #344149;
+    border-radius: 6px;
+    color: #b5c3ca;
+    background: #20272c;
+    cursor: pointer;
+  }
+
+  .mobile-command-rail__models button.is-active {
+    border-color: #5ecfc1;
+    color: #e8fffb;
+    background: #17423b;
+  }
+
+  .mobile-command-rail button:disabled {
+    cursor: not-allowed;
+    opacity: 0.38;
+  }
+
+  .target-confirmation-backdrop {
+    align-items: end;
+    padding: 10px;
+  }
+
+  .target-confirmation-dialog {
+    padding: 14px;
+  }
+
+  .target-confirmation-dialog dl {
+    grid-template-columns: 1fr;
+  }
+
+  .target-confirmation-dialog dl div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .target-confirmation-dialog dt {
+    margin: 0;
   }
 }
