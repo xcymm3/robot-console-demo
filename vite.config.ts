@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { templateCompilerOptions } from '@tresjs/core'
 import { copyFile, mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
@@ -22,5 +23,14 @@ function sitesWorkerOutput() {
 }
 
 export default defineConfig({
-  plugins: [vue(), sitesWorkerOutput()],
+  plugins: [
+    vue({
+      ...templateCompilerOptions,
+    }),
+    sitesWorkerOutput(),
+  ],
+  resolve: {
+    // The linked component library must share the console's Vue/Tres/Three instances.
+    dedupe: ['vue', '@tresjs/core', 'three'],
+  },
 })
