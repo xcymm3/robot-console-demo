@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@xcymm3/tres-insight": "^0.1.0",
+    "@xcymm3/tres-insight": "file:../Tres-Insight/packages/tres-insight",
     "@tresjs/core": "^5.8.3",
     "lucide-vue-next": "^0.577.0",
     "three": "^0.185.1",
