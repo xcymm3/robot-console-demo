@@ -3,8 +3,8 @@ import { createInitialFleet } from '../data/initialFleet'
 import {
   obstacleDetectionDistanceMeters,
   obstacleSafetyRadius,
+  mapBounds,
   robotSafetyRadius,
-  routeSafetyClearance,
   startPoint,
   targetPositions,
 } from '../data/mapLayout'
@@ -12,8 +12,6 @@ import {
   createStaticObstacleAlertFromDefinition,
   createStaticObstacleAlert,
   createStaticObstacleAlerts,
-  getStaticObstacleById,
-  getStaticObstacleForTarget,
   staticObstacleDefinitions,
   type StaticObstacleDefinition,
 } from '../data/staticObstacles'
@@ -32,6 +30,17 @@ import type {
 type ReadyState = 'connecting' | 'open' | 'closed'
 type MockSocketMessageEvent = { data: string }
 type MockSocketEvent = { type: 'open' | 'close' }
+type GridCell = { x: number; z: number }
+type GridBounds = {
+  minX: number
+  minZ: number
+  width: number
+  height: number
+}
+
+const rerouteGridStep = 0.25
+const rerouteSearchLimit = 12000
+const rerouteCellPadding = rerouteGridStep * Math.SQRT2 * 0.5
 
 export interface DispatchTaskInput {
   type: RobotTaskType
@@ -274,67 +283,242 @@ function createDirectPath(start: Vector3Tuple, targetPosition: Vector3Tuple): Ve
   return compactPath([start, targetPosition])
 }
 
-function createReroutePath(
+function createRerouteBounds(
   start: Vector3Tuple,
   targetPosition: Vector3Tuple,
-  blockingObstacle = staticObstacleDefinitions[0]?.position ?? start,
-): Vector3Tuple[] {
-  const end = targetPosition
-  const minimumClearance = robotSafetyRadius + obstacleSafetyRadius + 0.08
-  const directPath = compactPath([start, end])
+  clearance: number,
+): GridBounds {
+  const padding = clearance + rerouteGridStep
+  const minX = Math.min(mapBounds.minX, start[0], targetPosition[0]) - padding
+  const maxX = Math.max(mapBounds.maxX, start[0], targetPosition[0]) + padding
+  const minZ = Math.min(mapBounds.minZ, start[2], targetPosition[2]) - padding
+  const maxZ = Math.max(mapBounds.maxZ, start[2], targetPosition[2]) + padding
 
-  if (pathClearsStaticObstacles(directPath, minimumClearance)) {
-    return directPath
+  return {
+    minX,
+    minZ,
+    width: Math.ceil((maxX - minX) / rerouteGridStep) + 1,
+    height: Math.ceil((maxZ - minZ) / rerouteGridStep) + 1,
+  }
+}
+
+function getGridCellKey(cell: GridCell) {
+  return `${cell.x}:${cell.z}`
+}
+
+function isGridCellInBounds(cell: GridCell, bounds: GridBounds) {
+  return cell.x >= 0 && cell.x < bounds.width && cell.z >= 0 && cell.z < bounds.height
+}
+
+function toGridCell(position: Vector3Tuple, bounds: GridBounds): GridCell {
+  return {
+    x: clamp(Math.round((position[0] - bounds.minX) / rerouteGridStep), 0, bounds.width - 1),
+    z: clamp(Math.round((position[2] - bounds.minZ) / rerouteGridStep), 0, bounds.height - 1),
+  }
+}
+
+function toWorldPosition(cell: GridCell, bounds: GridBounds): Vector3Tuple {
+  return [
+    round(bounds.minX + cell.x * rerouteGridStep, 3),
+    0,
+    round(bounds.minZ + cell.z * rerouteGridStep, 3),
+  ]
+}
+
+function isPositionBlocked(position: Vector3Tuple, clearance: number) {
+  return staticObstacleDefinitions.some((obstacle) => (
+    distanceBetween(position, obstacle.position) <= clearance
+  ))
+}
+
+function isGridCellBlocked(cell: GridCell, bounds: GridBounds, clearance: number) {
+  return !isGridCellInBounds(cell, bounds) || isPositionBlocked(toWorldPosition(cell, bounds), clearance)
+}
+
+function findNearestNavigableCell(
+  position: Vector3Tuple,
+  bounds: GridBounds,
+  clearance: number,
+) {
+  const origin = toGridCell(position, bounds)
+  let bestCell: GridCell | undefined
+  let bestDistance = Number.POSITIVE_INFINITY
+
+  for (let radius = 0; radius <= 4; radius += 1) {
+    for (let offsetX = -radius; offsetX <= radius; offsetX += 1) {
+      for (let offsetZ = -radius; offsetZ <= radius; offsetZ += 1) {
+        if (Math.max(Math.abs(offsetX), Math.abs(offsetZ)) !== radius) continue
+
+        const cell = { x: origin.x + offsetX, z: origin.z + offsetZ }
+        if (isGridCellBlocked(cell, bounds, clearance)) continue
+
+        const distance = distanceBetween(position, toWorldPosition(cell, bounds))
+        if (distance < bestDistance) {
+          bestCell = cell
+          bestDistance = distance
+        }
+      }
+    }
+
+    if (bestCell) return bestCell
   }
 
-  const obstacleCandidates = [
-    blockingObstacle,
-    ...staticObstacleDefinitions
-      .map((obstacle) => obstacle.position)
-      .filter((position) => distanceBetween(position, blockingObstacle) > 0.001),
+  return undefined
+}
+
+function gridHeuristic(a: GridCell, b: GridCell) {
+  return Math.hypot(a.x - b.x, a.z - b.z) * rerouteGridStep
+}
+
+function simplifyPath(path: Vector3Tuple[], clearance: number) {
+  if (path.length <= 2) return compactPath(path)
+
+  const simplified = [path[0]]
+  let fromIndex = 0
+
+  while (fromIndex < path.length - 1) {
+    let toIndex = path.length - 1
+
+    while (
+      toIndex > fromIndex + 1
+      && !pathClearsStaticObstacles([path[fromIndex], path[toIndex]], clearance)
+    ) {
+      toIndex -= 1
+    }
+
+    simplified.push(path[toIndex])
+    fromIndex = toIndex
+  }
+
+  return compactPath(simplified)
+}
+
+function findGridPath(
+  start: Vector3Tuple,
+  targetPosition: Vector3Tuple,
+  clearance: number,
+) {
+  const bounds = createRerouteBounds(start, targetPosition, clearance)
+
+  if (bounds.width * bounds.height > rerouteSearchLimit) return undefined
+
+  // Occupancy is inflated by half a cell diagonal so every generated segment keeps clearance.
+  const occupancyClearance = clearance + rerouteCellPadding
+  const startCell = findNearestNavigableCell(start, bounds, occupancyClearance)
+  const targetCell = findNearestNavigableCell(targetPosition, bounds, occupancyClearance)
+
+  if (!startCell || !targetCell) return undefined
+
+  const startKey = getGridCellKey(startCell)
+  const targetKey = getGridCellKey(targetCell)
+  const openCells: GridCell[] = [startCell]
+  const openKeys = new Set([startKey])
+  const closedKeys = new Set<string>()
+  const cells = new Map<string, GridCell>([[startKey, startCell], [targetKey, targetCell]])
+  const cameFrom = new Map<string, string>()
+  const gScore = new Map<string, number>([[startKey, 0]])
+  const neighborOffsets: Array<[number, number, number]> = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, Math.SQRT2],
+    [1, -1, Math.SQRT2],
+    [-1, 1, Math.SQRT2],
+    [-1, -1, Math.SQRT2],
   ]
-  const candidatePaths: Vector3Tuple[][] = []
+  let searchedCells = 0
 
-  for (const clearance of [
-    routeSafetyClearance,
-    routeSafetyClearance + 0.36,
-    routeSafetyClearance + 0.72,
-  ]) {
-    obstacleCandidates.forEach((obstacle) => {
-      const preferredZSide = obstacle[2] >= 0 ? 1 : -1
-      const preferredXSide = start[0] >= obstacle[0] ? 1 : -1
-      const zSides = [preferredZSide, -preferredZSide]
-      const xSides = [preferredXSide, -preferredXSide]
+  while (openCells.length > 0 && searchedCells < rerouteSearchLimit) {
+    let lowestIndex = 0
+    let lowestScore = Number.POSITIVE_INFINITY
 
-      zSides.forEach((side) => {
-        const bypassZ = round(obstacle[2] + side * clearance, 2)
+    openCells.forEach((cell, index) => {
+      const cellKey = getGridCellKey(cell)
+      const score = (gScore.get(cellKey) ?? Number.POSITIVE_INFINITY) + gridHeuristic(cell, targetCell)
 
-        candidatePaths.push(compactPath([
-          start,
-          [start[0], 0, bypassZ],
-          [end[0], 0, bypassZ],
-          end,
-        ]))
-      })
+      if (score < lowestScore) {
+        lowestScore = score
+        lowestIndex = index
+      }
+    })
 
-      xSides.forEach((side) => {
-        const bypassX = round(obstacle[0] + side * clearance, 2)
+    const current = openCells.splice(lowestIndex, 1)[0]
+    if (!current) break
 
-        candidatePaths.push(compactPath([
-          start,
-          [bypassX, 0, start[2]],
-          [bypassX, 0, end[2]],
-          end,
-        ]))
-      })
+    const currentKey = getGridCellKey(current)
+    openKeys.delete(currentKey)
+    if (currentKey === targetKey) {
+      const pathCells: GridCell[] = []
+      let pathKey = currentKey
+
+      while (true) {
+        const cell = cells.get(pathKey)
+        if (!cell) return undefined
+
+        pathCells.push(cell)
+        const parentKey = cameFrom.get(pathKey)
+        if (!parentKey) break
+        pathKey = parentKey
+      }
+
+      const gridPath = compactPath([
+        start,
+        ...pathCells.reverse().map((cell) => toWorldPosition(cell, bounds)),
+        targetPosition,
+      ])
+      const simplifiedPath = simplifyPath(gridPath, clearance)
+
+      if (pathClearsStaticObstacles(simplifiedPath, clearance)) return simplifiedPath
+      return pathClearsStaticObstacles(gridPath, clearance) ? gridPath : undefined
+    }
+
+    closedKeys.add(currentKey)
+    searchedCells += 1
+    const currentCost = gScore.get(currentKey) ?? Number.POSITIVE_INFINITY
+
+    neighborOffsets.forEach(([offsetX, offsetZ, cost]) => {
+      const neighbor = { x: current.x + offsetX, z: current.z + offsetZ }
+      const neighborKey = getGridCellKey(neighbor)
+
+      if (closedKeys.has(neighborKey) || isGridCellBlocked(neighbor, bounds, occupancyClearance)) return
+
+      if (offsetX !== 0 && offsetZ !== 0) {
+        const horizontalCell = { x: current.x + offsetX, z: current.z }
+        const verticalCell = { x: current.x, z: current.z + offsetZ }
+
+        if (
+          isGridCellBlocked(horizontalCell, bounds, occupancyClearance)
+          || isGridCellBlocked(verticalCell, bounds, occupancyClearance)
+        ) {
+          return
+        }
+      }
+
+      const tentativeCost = currentCost + cost * rerouteGridStep
+      if (tentativeCost >= (gScore.get(neighborKey) ?? Number.POSITIVE_INFINITY)) return
+
+      cells.set(neighborKey, neighbor)
+      cameFrom.set(neighborKey, currentKey)
+      gScore.set(neighborKey, tentativeCost)
+
+      if (!openKeys.has(neighborKey)) {
+        openCells.push(neighbor)
+        openKeys.add(neighborKey)
+      }
     })
   }
 
-  const clearCandidates = candidatePaths
-    .filter((candidate) => pathClearsStaticObstacles(candidate, minimumClearance))
-    .sort((a, b) => pathDistance(a) - pathDistance(b))
+  return undefined
+}
 
-  return clearCandidates[0] ?? directPath
+function createReroutePath(start: Vector3Tuple, targetPosition: Vector3Tuple) {
+  const minimumClearance = robotSafetyRadius + obstacleSafetyRadius + 0.08
+  const directPath = createDirectPath(start, targetPosition)
+
+  if (pathClearsStaticObstacles(directPath, minimumClearance)) return directPath
+
+  return findGridPath(start, targetPosition, minimumClearance)
 }
 
 function createWaypoints(robot: ConsoleRobot, path: Vector3Tuple[]): RobotWaypoint[] {
@@ -477,12 +661,6 @@ function findDetectedObstacleOnPath(
 
     return nearest
   }, undefined)
-}
-
-function getActiveBlockingObstacle(robot: ConsoleRobot) {
-  const activeAlert = robot.obstacles.find((alert) => alert.level === 'warning' || alert.level === 'danger')
-
-  return activeAlert ? getStaticObstacleById(activeAlert.id) : undefined
 }
 
 function normalizeSensors(robot: ConsoleRobot) {
@@ -759,9 +937,12 @@ export class MockRobotRuntime {
 
     const target = robot.currentTask?.target ?? 'Point A'
     const targetPosition = getTargetPosition(target, robot.currentTask?.targetPosition)
-    const blockingObstacle = getActiveBlockingObstacle(robot) ?? getStaticObstacleForTarget(target)
-    const nextPath = path ?? createReroutePath(robot.position, targetPosition, blockingObstacle?.position)
+    const nextPath = path ?? createReroutePath(robot.position, targetPosition)
     const minimumClearance = robotSafetyRadius + obstacleSafetyRadius + 0.08
+
+    if (!nextPath) {
+      return makeResult(false, 'No safe reroute path found')
+    }
 
     if (!pathClearsStaticObstacles(nextPath, minimumClearance)) {
       return makeResult(false, 'Reroute path still intersects obstacle envelope')

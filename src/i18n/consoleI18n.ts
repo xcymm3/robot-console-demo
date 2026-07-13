@@ -259,6 +259,7 @@ const textZh: Record<string, string> = {
   'AMR is not paused': 'AMR 当前未暂停',
   'Reroute required before new dispatch': '需要先完成绕障重规划',
   'No blocked route to reroute': '当前没有需要重规划的阻塞路线',
+  'No safe reroute path found': '未找到满足安全距离的绕障路线',
   'Reroute path still intersects obstacle envelope': '重规划路线仍穿过障碍物安全圈',
   'Safety envelope breached': '安全包络被侵入',
   'Telemetry link lost': '遥测链路丢失',
