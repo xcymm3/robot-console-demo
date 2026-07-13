@@ -101,6 +101,7 @@ interface MapTargetSelection {
   label: string
   distanceMeters: number
   etaSeconds: number
+  viaPoints?: Vector3Tuple[]
 }
 
 type CommandFeedbackState = 'idle' | 'success' | 'error'
@@ -400,13 +401,18 @@ const selectedMapTarget = computed<MapTargetSelection | undefined>(() => {
   const position = pendingMapTarget.value
   if (!position) return undefined
 
-  const distanceMeters = distanceBetweenPositions(selectedRobot.value.position, position) * 10
+  const patrolTarget = findPatrolTarget(position)
+  const viaPoints = patrolTarget?.viaPoints
+  const distanceMeters = getPathDistance(
+    createTargetPath(selectedRobot.value.position, position, viaPoints),
+  ) * 10
 
   return {
     position,
-    label: formatMapTargetLabel(position),
+    label: patrolTarget?.name ?? formatMapTargetLabel(position),
     distanceMeters,
     etaSeconds: Math.max(Math.ceil(distanceMeters / 0.86), 1),
+    viaPoints,
   }
 })
 
@@ -415,8 +421,12 @@ const mapTargetMarkerPosition = computed(() => (
 ))
 
 const displayedPath = computed(() => (
-  pendingMapTarget.value
-    ? [selectedRobot.value.position, pendingMapTarget.value]
+  selectedMapTarget.value
+    ? createTargetPath(
+      selectedRobot.value.position,
+      selectedMapTarget.value.position,
+      selectedMapTarget.value.viaPoints,
+    )
     : selectedRobot.value.path
 ))
 
@@ -545,8 +555,32 @@ function distanceBetweenPositions(a: Vector3Tuple, b: Vector3Tuple) {
   return Math.sqrt(dx * dx + dy * dy + dz * dz)
 }
 
+function createTargetPath(
+  start: Vector3Tuple,
+  target: Vector3Tuple,
+  viaPoints: Vector3Tuple[] = [],
+) {
+  return [
+    copyPosition(start),
+    ...viaPoints.map(copyPosition),
+    copyPosition(target),
+  ]
+}
+
+function getPathDistance(path: Vector3Tuple[]) {
+  return path.slice(1).reduce((distance, point, index) => (
+    distance + distanceBetweenPositions(path[index], point)
+  ), 0)
+}
+
 function formatMapTargetLabel(position: Vector3Tuple) {
   return `Map target X ${position[0].toFixed(1)} / Z ${position[2].toFixed(1)}`
+}
+
+function findPatrolTarget(position: Vector3Tuple) {
+  return patrolTargets.find((target) => (
+    distanceBetweenPositions(position, target.position) <= 0.72
+  ))
 }
 
 function formatTargetEta(totalSeconds: number) {
@@ -562,8 +596,10 @@ function handleMapTargetSelect(position: Vector3Tuple) {
     return
   }
 
+  const patrolTarget = findPatrolTarget(position)
+  const targetPosition = patrolTarget?.position ?? position
   const obstacle = getStaticObstacleWithinRadius(
-    position,
+    targetPosition,
     robotSafetyRadius + obstacleSafetyRadius + 0.08,
   )
   if (obstacle) {
@@ -571,7 +607,7 @@ function handleMapTargetSelect(position: Vector3Tuple) {
     return
   }
 
-  pendingMapTarget.value = position
+  pendingMapTarget.value = targetPosition
   selectedPartId.value = ''
   selectedPartStatus.value = 'normal'
   selectedObstacleId.value = ''
@@ -625,6 +661,9 @@ function confirmMapTargetSelection() {
     title: 'Navigate to map target',
     target: target.label,
     targetPosition: target.position,
+    path: target.viaPoints
+      ? createTargetPath(selectedRobot.value.position, target.position, target.viaPoints)
+      : undefined,
     priority: 'normal',
   })
 

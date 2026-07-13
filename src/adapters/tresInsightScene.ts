@@ -42,8 +42,8 @@ type ConfiguredRobotModelConfig = RobotModelConfig & {
 export function createRobotSceneConfig(): RobotSceneConfig {
   return {
     cameraPreset: 'follow',
-    cameraDistance: 8.6,
-    cameraTarget: [2.6, 0.8, 0],
+    cameraDistance: 10.2,
+    cameraTarget: [3.1, 0.8, -0.8],
     height: '100%',
     backgroundColor: '#0a1014',
     showAxes: false,

@@ -7,14 +7,15 @@ export interface PatrolTargetMarker {
   zone: string
   position: Vector3Tuple
   color: string
+  viaPoints?: Vector3Tuple[]
 }
 
 export const startPoint: Vector3Tuple = [0, 0, 0]
 
 export const mapBounds = {
-  minX: -0.8,
-  maxX: 6.4,
-  minZ: -3.2,
+  minX: -1.2,
+  maxX: 8.4,
+  minZ: -4.8,
   maxZ: 3.2,
 }
 
@@ -56,15 +57,30 @@ export const pointBTarget: PatrolTargetMarker = {
   color: '#a3e635',
 }
 
+export const cornerTarget: PatrolTargetMarker = {
+  id: 'corner-point',
+  label: 'C',
+  name: 'Corner inspection point',
+  zone: 'Right-angle aisle',
+  position: [5.8, 0, -3.25],
+  color: '#f472b6',
+  viaPoints: [
+    [0, 0, -4.3],
+    [5.8, 0, -4.3],
+  ],
+}
+
 export const patrolTargets: PatrolTargetMarker[] = [
   startTarget,
   pointATarget,
   pointBTarget,
+  cornerTarget,
 ]
 
 export const targetPositions: Record<string, Vector3Tuple> = {
   'Point A': pointATarget.position,
   'Point B': pointBTarget.position,
+  'Corner inspection point': cornerTarget.position,
   'Start point': startPoint,
 }
 
