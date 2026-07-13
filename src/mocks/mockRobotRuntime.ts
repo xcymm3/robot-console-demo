@@ -1,10 +1,10 @@
 import type { Vector3Tuple } from '@xcymm3/tres-insight'
 import { createInitialFleet } from '../data/initialFleet'
 import {
-  obstacleDetectionDistanceMeters,
   isPointWithinNavigableMap,
   navigableMapBounds,
   navigationCruiseSpeedMetersPerSecond,
+  obstacleSafetyRadius,
   robotSafetyRadius,
   startPoint,
   targetPositions,
@@ -42,6 +42,8 @@ type GridBounds = {
 const rerouteGridStep = 0.25
 const rerouteSearchLimit = 12000
 const rerouteClearanceMargin = 0.08
+// Keep a small braking gap outside the shared robot and obstacle safety circles.
+const safetyStopBuffer = 0.18
 const regularRouteProgressPerTick = 12
 const reroutedRouteProgressPerTick = 14
 
@@ -135,7 +137,11 @@ function distancePointToSegment(point: Vector3Tuple, start: Vector3Tuple, end: V
 }
 
 function getObstacleFootprintRadius(obstacle: StaticObstacleDefinition) {
-  return Math.max(obstacle.size[0], obstacle.size[2]) / 2
+  return Math.hypot(obstacle.size[0], obstacle.size[2]) / 2
+}
+
+function getObstacleSafetyRadius(obstacle: StaticObstacleDefinition) {
+  return Math.max(obstacleSafetyRadius, getObstacleFootprintRadius(obstacle))
 }
 
 function isPositionInsideObstacleEnvelope(
@@ -143,17 +149,7 @@ function isPositionInsideObstacleEnvelope(
   obstacle: StaticObstacleDefinition,
   clearance: number,
 ) {
-  if (obstacle.shape === 'box') {
-    const halfWidth = obstacle.size[0] / 2 + clearance
-    const halfDepth = obstacle.size[2] / 2 + clearance
-
-    return (
-      Math.abs(position[0] - obstacle.position[0]) <= halfWidth
-      && Math.abs(position[2] - obstacle.position[2]) <= halfDepth
-    )
-  }
-
-  return distanceBetween(position, obstacle.position) <= getObstacleFootprintRadius(obstacle) + clearance
+  return distanceBetween(position, obstacle.position) <= getObstacleSafetyRadius(obstacle) + clearance
 }
 
 function segmentIntersectsObstacleEnvelope(
@@ -162,42 +158,7 @@ function segmentIntersectsObstacleEnvelope(
   obstacle: StaticObstacleDefinition,
   clearance: number,
 ) {
-  if (obstacle.shape !== 'box') {
-    return distancePointToSegment(obstacle.position, start, end) <= getObstacleFootprintRadius(obstacle) + clearance
-  }
-
-  const minX = obstacle.position[0] - obstacle.size[0] / 2 - clearance
-  const maxX = obstacle.position[0] + obstacle.size[0] / 2 + clearance
-  const minZ = obstacle.position[2] - obstacle.size[2] / 2 - clearance
-  const maxZ = obstacle.position[2] + obstacle.size[2] / 2 + clearance
-  const deltaX = end[0] - start[0]
-  const deltaZ = end[2] - start[2]
-  let enter = 0
-  let exit = 1
-  const boundaries: Array<[number, number]> = [
-    [-deltaX, start[0] - minX],
-    [deltaX, maxX - start[0]],
-    [-deltaZ, start[2] - minZ],
-    [deltaZ, maxZ - start[2]],
-  ]
-
-  for (const [direction, distance] of boundaries) {
-    if (Math.abs(direction) < 0.000001) {
-      if (distance < 0) return false
-      continue
-    }
-
-    const ratio = distance / direction
-    if (direction < 0) {
-      if (ratio > exit) return false
-      if (ratio > enter) enter = ratio
-    } else {
-      if (ratio < enter) return false
-      if (ratio < exit) exit = ratio
-    }
-  }
-
-  return true
+  return distancePointToSegment(obstacle.position, start, end) <= getObstacleSafetyRadius(obstacle) + clearance
 }
 
 function pathClearsObstacle(path: Vector3Tuple[], obstacle: StaticObstacleDefinition, clearance: number) {
@@ -705,15 +666,18 @@ function updateObstacleDistances(robot: ConsoleRobot) {
 
 function findStopProgressBeforeObstacle(
   path: Vector3Tuple[],
-  obstacle: Vector3Tuple,
+  obstacle: StaticObstacleDefinition,
   fromProgress: number,
   toProgress: number,
 ) {
   for (let progress = fromProgress; progress <= toProgress; progress += 0.5) {
     const position = interpolatePath(path, progress)
-    const distanceMeters = distanceBetween(position, obstacle) * 10
 
-    if (distanceMeters <= obstacleDetectionDistanceMeters) {
+    if (isPositionInsideObstacleEnvelope(
+      position,
+      obstacle,
+      robotSafetyRadius + rerouteClearanceMargin + safetyStopBuffer,
+    )) {
       return round(progress, 1)
     }
   }
@@ -730,7 +694,7 @@ function findDetectedObstacleOnPath(
     obstacle: StaticObstacleDefinition
     stopProgress: number
   } | undefined>((nearest, obstacle) => {
-    const stopProgress = findStopProgressBeforeObstacle(path, obstacle.position, fromProgress, toProgress)
+    const stopProgress = findStopProgressBeforeObstacle(path, obstacle, fromProgress, toProgress)
 
     if (stopProgress === undefined) return nearest
     if (!nearest || stopProgress < nearest.stopProgress) {

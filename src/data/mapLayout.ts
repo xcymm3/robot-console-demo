@@ -86,9 +86,6 @@ export const obstaclePositions: Record<string, Vector3Tuple> = {
 
 export const robotSafetyRadius = 0.72
 export const obstacleSafetyRadius = 0.62
-export const routeClearanceMargin = 0.22
-// Keep enough room to stop and turn before the planner's occupancy boundary.
-export const sensorWarningMargin = 1
 export const navigationCruiseSpeedMetersPerSecond = 1.35
 
 // The visual grid spans -6 to 6. Reserve a footprint-width inset for the AMR center.
@@ -98,11 +95,6 @@ export const navigableMapBounds = {
   minZ: -5.25,
   maxZ: 5.25,
 }
-
-export const routeSafetyClearance = robotSafetyRadius + obstacleSafetyRadius + routeClearanceMargin
-export const obstacleDetectionDistanceMeters = (
-  robotSafetyRadius + obstacleSafetyRadius + sensorWarningMargin
-) * 10
 
 export function isPointWithinMapBounds(position: Vector3Tuple) {
   return (
