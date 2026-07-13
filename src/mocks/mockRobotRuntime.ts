@@ -41,6 +41,8 @@ type GridBounds = {
 const rerouteGridStep = 0.25
 const rerouteSearchLimit = 12000
 const rerouteCellPadding = rerouteGridStep * Math.SQRT2 * 0.5
+const regularRouteProgressPerTick = 12
+const reroutedRouteProgressPerTick = 14
 
 export interface DispatchTaskInput {
   type: RobotTaskType
@@ -775,9 +777,8 @@ export class MockRobotRuntime {
     if (!robot) return makeResult(false, 'Robot not found')
     if (robot.runState === 'offline') return makeResult(false, 'Robot is offline')
     if (robot.runState === 'blocked') return makeResult(false, 'Reroute required before new dispatch')
-    if (robot.runState === 'moving' || robot.runState === 'rerouting') {
-      return makeResult(false, 'AMR is already executing a task')
-    }
+
+    const previousTaskId = robot.currentTask?.id
 
     const now = Date.now()
     const task: RobotTask = {
@@ -806,6 +807,7 @@ export class MockRobotRuntime {
     robot.waypoints = createWaypoints(robot, robot.path)
     this.routeProgress.set(robot.id, 0)
     this.rerouteCountdown.delete(robot.id)
+    if (previousTaskId) this.reroutedTaskIds.delete(previousTaskId)
     appendCommandLog(robot, 'dispatchTask', `Dispatch to ${input.target} accepted`)
     this.emitRobot(robot.id)
 
@@ -1057,7 +1059,11 @@ export class MockRobotRuntime {
     const targetPosition = getTargetPosition(target, robot.currentTask?.targetPosition)
     const isRerouted = taskId ? this.reroutedTaskIds.has(taskId) : false
     const currentRouteProgress = this.routeProgress.get(robot.id) ?? 0
-    const nextRouteProgress = clamp(currentRouteProgress + (isRerouted ? 9 : 7), 0, 100)
+    const nextRouteProgress = clamp(
+      currentRouteProgress + (isRerouted ? reroutedRouteProgressPerTick : regularRouteProgressPerTick),
+      0,
+      100,
+    )
     const nextSample = samplePath(robot.path, nextRouteProgress, robot.heading)
     const detectedObstacle = isRerouted
       ? undefined
@@ -1133,7 +1139,7 @@ export class MockRobotRuntime {
     }
 
     const routeProgress = this.routeProgress.get(robot.id) ?? 0
-    robot.speed = round(0.86 + wave(this.sequence, 0.28) * 0.12, 2)
+    robot.speed = round(1.35 + wave(this.sequence, 0.28) * 0.16, 2)
     robot.signal = Math.round(clamp(robot.signal + wave(this.sequence, 0.19) * 1.8, 78, 100))
     robot.temperature = round(clamp(robot.temperature + wave(this.sequence, 0.21) * 0.35, 30, 46), 1)
     robot.battery = round(clamp(robot.battery - 0.04, 0, 100), 1)

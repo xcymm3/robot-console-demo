@@ -435,7 +435,7 @@ const canControlSelectedRobot = computed(() => (
 ))
 
 const canDispatchTask = computed(() => (
-  canControlSelectedRobot.value && ['idle', 'arrived'].includes(selectedRobot.value.runState)
+  canControlSelectedRobot.value && selectedRobot.value.runState !== 'blocked'
 ))
 
 const canPauseTask = computed(() => (
