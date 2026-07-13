@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   Battery,
+  CarFront,
   CheckCircle2,
   CircleDot,
   CircleStop,
@@ -13,6 +14,7 @@ import {
   MapPin,
   Navigation,
   Pause,
+  PackageCheck,
   Play,
   Radio,
   Radar,
@@ -20,6 +22,7 @@ import {
   Signal,
   Thermometer,
   Wifi,
+  Wrench,
   X,
   Zap,
 } from 'lucide-vue-next'
@@ -37,6 +40,11 @@ import {
 } from './adapters/tresInsightScene'
 import MapTargetMarkers from './components/MapTargetMarkers.vue'
 import { patrolTargets } from './data/mapLayout'
+import {
+  getVehicleProfile,
+  vehicleProfiles,
+  type VehicleProfileId,
+} from './data/vehicleProfiles'
 import { useConsoleI18n } from './i18n/consoleI18n'
 import { useRobotFleetStore } from './stores/robotFleet'
 import type {
@@ -230,6 +238,51 @@ const partMetadata: Record<string, PartMetadata> = {
     subsystem: 'Asset',
     description: 'Imported or procedural robot model root.',
   },
+  'patrol-mast-base': {
+    label: 'Patrol sensor mast',
+    subsystem: 'Perception',
+    description: 'Elevated sensor mast for patrol mapping and long-range scanning.',
+  },
+  'patrol-mast-mast': {
+    label: 'Patrol sensor mast',
+    subsystem: 'Perception',
+    description: 'Elevated sensor mast for patrol mapping and long-range scanning.',
+  },
+  'work-arm-base': {
+    label: 'Manipulator base',
+    subsystem: 'Payload',
+    description: 'Rotary base for the mobile manipulator payload.',
+  },
+  'work-arm-upper-arm': {
+    label: 'Manipulator upper arm',
+    subsystem: 'Payload',
+    description: 'Primary lifting link for inspection and light handling tasks.',
+  },
+  'work-arm-forearm': {
+    label: 'Manipulator forearm',
+    subsystem: 'Payload',
+    description: 'Secondary arm link for local reach adjustment.',
+  },
+  'work-arm-gripper': {
+    label: 'Manipulator gripper',
+    subsystem: 'Payload',
+    description: 'End effector for light handling and close-range inspection.',
+  },
+  'work-beacon-beacon': {
+    label: 'Work safety beacon',
+    subsystem: 'Safety',
+    description: 'Visible status indicator while the manipulator platform is active.',
+  },
+  'cargo-module-box': {
+    label: 'Cargo module',
+    subsystem: 'Payload',
+    description: 'Enclosed cargo volume for small material transfers.',
+  },
+  'cargo-beacon-beacon': {
+    label: 'Cargo safety beacon',
+    subsystem: 'Safety',
+    description: 'Visible status indicator for the cargo carrier.',
+  },
 }
 
 const fleet = useRobotFleetStore()
@@ -262,6 +315,7 @@ const {
 const selectedPartId = ref('')
 const selectedPartStatus = ref<RobotPartStatus>('normal')
 const selectedObstacleId = ref('')
+const selectedVehicleProfileId = ref<VehicleProfileId>('patrol')
 const selectedTaskPresetId = ref(taskPresets[0].id)
 const commandFeedback = ref<CommandFeedback>({
   state: 'idle',
@@ -305,6 +359,8 @@ watch(
 )
 
 const taskProgress = computed(() => selectedRobot.value.taskProgress)
+
+const selectedVehicleProfile = computed(() => getVehicleProfile(selectedVehicleProfileId.value))
 
 const selectedTaskPreset = computed(() => (
   taskPresets.find((preset) => preset.id === selectedTaskPresetId.value) ?? taskPresets[0]
@@ -405,12 +461,14 @@ const lidarPartStatus = computed<RobotPartStatus | undefined>(() => getRobotLida
 
 const robotConfig = computed(() => createRobotModelConfig({
   robot: selectedRobot.value,
+  vehicleProfile: selectedVehicleProfile.value,
   selectedPartId: selectedPartId.value,
   lidarPartStatus: lidarPartStatus.value,
 }))
 
 const sensorFieldConfig = computed(() => createSensorFieldConfig({
   robot: selectedRobot.value,
+  vehicleProfile: selectedVehicleProfile.value,
   sensors: sensorStatuses.value,
   obstacles: obstacleAlerts.value,
   path: selectedRobot.value.path,
@@ -485,6 +543,12 @@ function handleDispatchTask(presetId = selectedTaskPresetId.value) {
   })
 
   applyCommandResult(result, 'Task dispatched')
+}
+
+function selectVehicleProfile(profileId: VehicleProfileId) {
+  selectedVehicleProfileId.value = profileId
+  selectedPartId.value = ''
+  selectedPartStatus.value = 'normal'
 }
 
 function canUseTaskPreset(preset: TaskPreset) {
@@ -707,6 +771,7 @@ function getPartTelemetry(partId: string) {
             <h2>{{ selectedRobot.name }}</h2>
           </div>
           <div class="scene-meta">
+            <span>{{ text(selectedVehicleProfile.name) }}</span>
             <span>{{ text(selectedRobot.location) }}</span>
             <span>{{ text(selectedRobot.mode) }}</span>
           </div>
@@ -755,9 +820,33 @@ function getPartTelemetry(partId: string) {
           <div class="robot-avatar">{{ selectedRobotInitials }}</div>
           <div>
             <h3>{{ selectedRobot.name }}</h3>
-            <p>{{ text(selectedRobot.model) }}</p>
+            <p>{{ text(selectedVehicleProfile.model) }}</p>
           </div>
         </div>
+
+        <section class="vehicle-profile-panel" :aria-label="t('vehicleProfile')">
+          <div class="vehicle-profile-panel__heading">
+            <span class="section-kicker">{{ t('vehicleProfile') }}</span>
+            <strong>{{ text(selectedVehicleProfile.name) }}</strong>
+          </div>
+          <div class="vehicle-profile-selector">
+            <button
+              v-for="profile in vehicleProfiles"
+              :key="profile.id"
+              type="button"
+              :class="{ 'is-active': selectedVehicleProfileId === profile.id }"
+              :aria-pressed="selectedVehicleProfileId === profile.id"
+              :title="text(profile.description)"
+              @click="selectVehicleProfile(profile.id)"
+            >
+              <CarFront v-if="profile.id === 'patrol'" :size="16" />
+              <Wrench v-else-if="profile.id === 'manipulator'" :size="16" />
+              <PackageCheck v-else :size="16" />
+              <span>{{ text(profile.name) }}</span>
+            </button>
+          </div>
+          <p>{{ text(selectedVehicleProfile.description) }}</p>
+        </section>
 
         <section class="command-panel" :aria-label="t('robotCommand')">
           <div class="command-panel__heading">

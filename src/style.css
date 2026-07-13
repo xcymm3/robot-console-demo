@@ -321,6 +321,77 @@ h3 {
   font-weight: 800;
 }
 
+.vehicle-profile-panel {
+  display: grid;
+  gap: 10px;
+  border-bottom: 1px solid #273036;
+  padding: 14px;
+  background: #141a1e;
+}
+
+.vehicle-profile-panel__heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vehicle-profile-panel__heading .section-kicker {
+  margin-bottom: 0;
+}
+
+.vehicle-profile-panel__heading strong {
+  color: #e6f1f3;
+  font-size: 13px;
+}
+
+.vehicle-profile-selector {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vehicle-profile-selector button {
+  display: grid;
+  min-width: 0;
+  min-height: 58px;
+  place-items: center;
+  gap: 5px;
+  border: 1px solid #303a42;
+  border-radius: 7px;
+  padding: 7px 5px;
+  color: #aebdc5;
+  background: #1b2227;
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+
+.vehicle-profile-selector button span {
+  overflow-wrap: anywhere;
+}
+
+.vehicle-profile-selector button:hover {
+  border-color: #5b7279;
+  background: #20292f;
+}
+
+.vehicle-profile-selector button.is-active {
+  border-color: #5ecfc1;
+  color: #e8fffb;
+  background: #17423b;
+  box-shadow: inset 0 0 0 1px rgba(94, 207, 193, 0.2);
+}
+
+.vehicle-profile-panel > p {
+  margin: 0;
+  color: #9cabb4;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .command-panel {
   display: grid;
   gap: 11px;

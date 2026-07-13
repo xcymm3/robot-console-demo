@@ -14,6 +14,7 @@ import type {
   RobotSensorState,
   SensorHealth,
 } from '../types/robot'
+import type { VehicleCartAppearance, VehicleProfile } from '../data/vehicleProfiles'
 import {
   obstacleSafetyRadius,
   robotSafetyRadius,
@@ -21,15 +22,21 @@ import {
 
 interface RobotModelConfigInput {
   robot: ConsoleRobot
+  vehicleProfile: VehicleProfile
   selectedPartId: string
   lidarPartStatus?: RobotPartStatus
 }
 
 interface SensorFieldConfigInput {
   robot: ConsoleRobot
+  vehicleProfile: VehicleProfile
   sensors: RobotSensorState[]
   obstacles: RobotObstacleAlert[]
   path: ConsoleRobot['path']
+}
+
+type ConfiguredRobotModelConfig = RobotModelConfig & {
+  appearance: VehicleCartAppearance
 }
 
 export function createRobotSceneConfig(): RobotSceneConfig {
@@ -44,7 +51,7 @@ export function createRobotSceneConfig(): RobotSceneConfig {
   }
 }
 
-export function createRobotModelConfig(input: RobotModelConfigInput): RobotModelConfig {
+export function createRobotModelConfig(input: RobotModelConfigInput): ConfiguredRobotModelConfig {
   const lidarStatus = input.lidarPartStatus
   const partStatuses: Record<string, RobotPartStatus> = lidarStatus ? { lidar: lidarStatus } : {}
 
@@ -55,6 +62,7 @@ export function createRobotModelConfig(input: RobotModelConfigInput): RobotModel
     faultParts: lidarStatus === 'error' ? ['lidar'] : [],
     partStatuses,
     selectedPartId: input.selectedPartId,
+    appearance: input.vehicleProfile.appearance,
     showAxes: false,
     showToolFrame: false,
     position: input.robot.position,
@@ -76,7 +84,10 @@ export function createSensorFieldConfig(input: SensorFieldConfigInput): SensorFi
       .map((sensor) => ({
         id: sensor.id,
         type: sensor.fieldType,
-        position: transformRobotLocalPosition(input.robot, sensor.position),
+        position: transformRobotLocalPosition(
+          input.robot,
+          input.vehicleProfile.sensorMounts[sensor.id] ?? sensor.position,
+        ),
         direction: input.robot.heading + (sensor.direction ?? 0),
         range: sensor.range,
         fov: sensor.fov,
