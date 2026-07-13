@@ -1,16 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  Activity,
   AlertTriangle,
   Battery,
   CarFront,
-  CheckCircle2,
-  CircleDot,
-  CircleStop,
   ClipboardList,
   Gauge,
   Home,
+  Info,
   Languages,
   MapPin,
   MoreHorizontal,
@@ -23,11 +20,8 @@ import {
   RotateCcw,
   Route,
   Signal,
-  Thermometer,
-  Wifi,
   Wrench,
   X,
-  Zap,
 } from 'lucide-vue-next'
 import {
   RobotModelViewer,
@@ -62,8 +56,6 @@ import type {
   AlertLevel,
   ObstacleSource,
   RobotObstacleAlert,
-  RobotTaskPriority,
-  RobotTaskType,
 } from './types/robot'
 
 interface RobotPartClickPayload {
@@ -107,48 +99,14 @@ interface MapTargetSelection {
   etaSeconds: number
 }
 
-interface TaskPreset {
-  id: string
-  type: RobotTaskType
-  title: string
-  target: string
-  defaultPriority: RobotTaskPriority
-  description: string
-}
-
 type CommandFeedbackState = 'idle' | 'success' | 'error'
+type ActiveSheet = 'info' | 'part' | 'obstacle' | null
+type InfoTab = 'device' | 'mission'
 
 interface CommandFeedback {
   state: CommandFeedbackState
   message: string
 }
-
-const taskPresets: TaskPreset[] = [
-  {
-    id: 'point-a',
-    type: 'move',
-    title: 'Go to Point A',
-    target: 'Point A',
-    defaultPriority: 'normal',
-    description: 'Dispatch AMR to inspection point A',
-  },
-  {
-    id: 'point-b',
-    type: 'move',
-    title: 'Go to Point B',
-    target: 'Point B',
-    defaultPriority: 'normal',
-    description: 'Dispatch AMR to inspection point B',
-  },
-  {
-    id: 'start-point',
-    type: 'return',
-    title: 'Return to Start',
-    target: 'Start point',
-    defaultPriority: 'normal',
-    description: 'Dispatch AMR back to start point',
-  },
-]
 
 const partMetadata: Record<string, PartMetadata> = {
   base: {
@@ -325,7 +283,6 @@ const {
   selectedRobotSensors: sensorStatuses,
   selectedRobotCommandLog,
   selectedRobotObstacles: obstacleAlerts,
-  taskSteps,
   pathPlan,
   connectionState,
   connectTelemetry,
@@ -335,7 +292,6 @@ const {
   resumeTask,
   returnToDock,
   resetTask,
-  confirmSafetyHold,
   reroutePath,
 } = fleet
 const {
@@ -349,10 +305,11 @@ const selectedPartId = ref('')
 const selectedPartStatus = ref<RobotPartStatus>('normal')
 const selectedObstacleId = ref('')
 const selectedVehicleProfileId = ref<VehicleProfileId>('patrol')
-const selectedTaskPresetId = ref(taskPresets[0].id)
 const pendingMapTarget = ref<Vector3Tuple>()
 const targetConfirmationOpen = ref(false)
 const commandMenuOpen = ref(false)
+const activeSheet = ref<ActiveSheet>(null)
+const infoTab = ref<InfoTab>('device')
 const visualRobotPose = ref<VisualRobotPose>({
   robotId: '',
   position: [0, 0, 0],
@@ -398,6 +355,8 @@ watch(
     pendingMapTarget.value = undefined
     targetConfirmationOpen.value = false
     commandMenuOpen.value = false
+    activeSheet.value = null
+    infoTab.value = 'device'
   },
 )
 
@@ -416,6 +375,9 @@ watch(
   () => {
     if (selectedObstacleId.value && !obstacleAlerts.value.some((alert) => alert.id === selectedObstacleId.value)) {
       selectedObstacleId.value = ''
+      if (activeSheet.value === 'obstacle') {
+        activeSheet.value = null
+      }
     }
   },
 )
@@ -423,10 +385,6 @@ watch(
 const taskProgress = computed(() => selectedRobot.value.taskProgress)
 
 const selectedVehicleProfile = computed(() => getVehicleProfile(selectedVehicleProfileId.value))
-
-const selectedTaskPreset = computed(() => (
-  taskPresets.find((preset) => preset.id === selectedTaskPresetId.value) ?? taskPresets[0]
-))
 
 const selectedMapTarget = computed<MapTargetSelection | undefined>(() => {
   const position = pendingMapTarget.value
@@ -451,8 +409,6 @@ const displayedPath = computed(() => (
     ? [selectedRobot.value.position, pendingMapTarget.value]
     : selectedRobot.value.path
 ))
-
-const latestCommandLabel = computed(() => selectedRobotCommandLog.value[0]?.label ?? 'No command yet')
 
 const canControlSelectedRobot = computed(() => (
   connectionState.value === 'live' && selectedRobot.value.status !== 'offline'
@@ -479,9 +435,11 @@ const canRerouteSelectedRobot = computed(() => (
 
 const commandLogItems = computed(() => selectedRobotCommandLog.value.slice(0, 3))
 
-const activeAlertCount = computed(() => (
-  obstacleAlerts.value.filter((alert) => alert.level === 'warning' || alert.level === 'danger').length
+const activeAlerts = computed(() => (
+  obstacleAlerts.value.filter((alert) => alert.level === 'warning' || alert.level === 'danger')
 ))
+
+const activeAlertCount = computed(() => activeAlerts.value.length)
 
 const activeObstacleDecision = computed<RobotObstacleAlert | undefined>(() => (
   selectedRobot.value.runState === 'blocked'
@@ -511,12 +469,6 @@ watch(
   },
   { immediate: true },
 )
-
-const activeWaypointIndex = computed(() => {
-  const nextIndex = pathPlan.value.waypoints.findIndex((waypoint) => !waypoint.reached)
-
-  return nextIndex === -1 ? Math.max(pathPlan.value.waypoints.length - 1, 0) : nextIndex
-})
 
 const selectedPartDetail = computed(() => {
   if (!selectedPartId.value) return undefined
@@ -806,10 +758,6 @@ function getBatteryClass(value: number) {
   return 'is-good'
 }
 
-function toPercent(value: number, max: number) {
-  return `${Math.min(Math.round((value / max) * 100), 100)}%`
-}
-
 function statusText(status: string) {
   const labels: Record<string, string> = {
     online: 'Online',
@@ -840,33 +788,10 @@ function runStateText(state: string) {
   return text(labels[state] ?? state)
 }
 
-function handleDispatchTask(presetId = selectedTaskPresetId.value) {
-  selectedTaskPresetId.value = presetId
-  const preset = taskPresets.find((item) => item.id === presetId) ?? selectedTaskPreset.value
-
-  if (preset.target === 'Start point') {
-    applyCommandResult(returnToDock(), 'Return command accepted')
-    return
-  }
-
-  const result = dispatchTask({
-    type: preset.type,
-    title: preset.title,
-    target: preset.target,
-    priority: preset.defaultPriority,
-  })
-
-  applyCommandResult(result, 'Task dispatched')
-}
-
 function selectVehicleProfile(profileId: VehicleProfileId) {
   selectedVehicleProfileId.value = profileId
   selectedPartId.value = ''
   selectedPartStatus.value = 'normal'
-}
-
-function canUseTaskPreset(preset: TaskPreset) {
-  return canDispatchTask.value && selectedRobot.value.location !== preset.target
 }
 
 function handlePauseTask() {
@@ -904,19 +829,6 @@ function closeObstacleDecision() {
   obstacleDecisionOpen.value = false
 }
 
-function handleSafetyHoldConfirmation() {
-  const result = confirmSafetyHold()
-
-  applyCommandResult(result, 'Safety stop confirmed')
-  alertFeedback.value = result.ok
-    ? { state: 'success', message: 'Safety stop confirmed' }
-    : { state: 'error', message: result.reason ?? 'Command rejected' }
-
-  if (result.ok) {
-    closeObstacleDecision()
-  }
-}
-
 function handleObstacleDecisionReroute() {
   if (handleAlertReroute()) {
     closeObstacleDecision()
@@ -936,6 +848,7 @@ function selectObstacle(alertId: string) {
   selectedObstacleId.value = alertId
   selectedPartId.value = ''
   selectedPartStatus.value = 'normal'
+  activeSheet.value = 'obstacle'
 
   if (activeObstacleDecision.value?.id === alertId) {
     dismissedObstacleDecisionKey.value = ''
@@ -951,6 +864,16 @@ function handleRobotPartClick(event: RobotPartClickPayload) {
   selectedObstacleId.value = ''
   selectedPartId.value = event.partId
   selectedPartStatus.value = event.status
+  activeSheet.value = 'part'
+}
+
+function openInfoSheet(tab: InfoTab = 'device') {
+  infoTab.value = tab
+  activeSheet.value = 'info'
+}
+
+function closeActiveSheet() {
+  activeSheet.value = null
 }
 
 function alertLevelText(level: AlertLevel) {
@@ -1030,7 +953,19 @@ function getPartTelemetry(partId: string) {
           <p>{{ runStateText(selectedRobot.runState) }}</p>
         </div>
       </div>
+
       <div class="header-actions">
+        <button
+          class="icon-button information-button"
+          type="button"
+          :title="t('deviceStatus')"
+          :aria-label="t('deviceStatus')"
+          data-testid="information-button"
+          @click="openInfoSheet()"
+        >
+          <Info :size="18" />
+          <span v-if="activeAlertCount" class="information-button__badge">{{ activeAlertCount }}</span>
+        </button>
         <div class="header-command-menu">
           <button
             class="icon-button"
@@ -1042,19 +977,11 @@ function getPartTelemetry(partId: string) {
             <MoreHorizontal :size="19" />
           </button>
           <div v-if="commandMenuOpen" class="header-command-menu__popover">
-            <button
-              type="button"
-              :disabled="!canControlSelectedRobot"
-              @click="handleReturnToStart"
-            >
+            <button type="button" :disabled="!canControlSelectedRobot" @click="handleReturnToStart">
               <Home :size="16" />
               <span>{{ t('returnToDockAction') }}</span>
             </button>
-            <button
-              type="button"
-              :disabled="!canControlSelectedRobot"
-              @click="handleResetTask"
-            >
+            <button type="button" :disabled="!canControlSelectedRobot" @click="handleResetTask">
               <RotateCcw :size="16" />
               <span>{{ t('resetTaskAction') }}</span>
             </button>
@@ -1077,17 +1004,18 @@ function getPartTelemetry(partId: string) {
       </div>
     </header>
 
-    <section class="workspace-grid">
-      <section class="scene-panel" :aria-label="t('scene')">
+    <section class="control-workspace" :aria-label="t('scene')">
+      <section class="scene-panel">
         <div class="scene-toolbar">
           <div>
             <span class="section-kicker">{{ t('scene') }}</span>
-            <h2>{{ selectedRobot.name }}</h2>
+            <h2>{{ selectedRobot.currentTask ? text(selectedRobot.currentTask.target) : text(selectedRobot.task) }}</h2>
           </div>
           <div class="scene-meta">
             <span>{{ text(selectedVehicleProfile.name) }}</span>
-            <span>{{ text(selectedRobot.location) }}</span>
-            <span>{{ text(selectedRobot.mode) }}</span>
+            <span :class="['run-state-pill', `is-${selectedRobot.runState}`]">
+              {{ runStateText(selectedRobot.runState) }}
+            </span>
           </div>
         </div>
 
@@ -1103,29 +1031,19 @@ function getPartTelemetry(partId: string) {
             />
 
             <template #overlay>
-              <div v-if="selectedPartDetail" class="part-overlay" data-testid="part-detail-overlay">
-                <span class="section-kicker">{{ t('selectedPart') }}</span>
-                <strong>{{ text(selectedPartDetail.label) }}</strong>
-                <span>{{ text(selectedPartDetail.subsystem) }}</span>
-              </div>
-              <div
-                v-if="selectedObstacleDetail"
-                class="part-overlay obstacle-overlay"
-                data-testid="obstacle-detail-overlay"
+              <p
+                v-if="commandFeedback.message"
+                :class="['scene-command-feedback', `is-${commandFeedback.state}`]"
               >
-                <span class="section-kicker">{{ t('selectedObstacle') }}</span>
-                <strong>{{ text(selectedObstacleDetail.label) }}</strong>
-                <span>
-                  {{ obstacleSourceText(selectedObstacleDetail.source) }} · {{ text(selectedObstacleDetail.detectedBy) }}
-                </span>
-              </div>
+                {{ text(commandFeedback.message) }}
+              </p>
             </template>
           </RobotViewport>
         </div>
       </section>
 
-      <section class="mobile-command-rail" :aria-label="t('robotCommand')">
-        <div class="mobile-command-rail__models" :aria-label="t('vehicleProfile')">
+      <section class="control-command-rail" :aria-label="t('robotCommand')">
+        <div class="control-command-rail__models" :aria-label="t('vehicleProfile')">
           <button
             v-for="profile in vehicleProfiles"
             :key="profile.id"
@@ -1140,7 +1058,8 @@ function getPartTelemetry(partId: string) {
             <PackageCheck v-else :size="18" />
           </button>
         </div>
-        <div class="mobile-command-rail__controls">
+
+        <div class="control-command-rail__controls">
           <button
             type="button"
             :disabled="!canPauseTask"
@@ -1161,373 +1080,6 @@ function getPartTelemetry(partId: string) {
           </button>
         </div>
       </section>
-
-      <aside class="status-panel" :aria-label="t('status')">
-        <div class="panel-heading">
-          <div>
-            <span class="section-kicker">{{ t('selectedUnit') }}</span>
-            <h2>{{ t('status') }}</h2>
-          </div>
-          <span :class="['state-badge', `is-${selectedRobot.status}`]">
-            {{ statusText(selectedRobot.status) }}
-          </span>
-        </div>
-
-        <div class="robot-identity">
-          <div class="robot-avatar">{{ selectedRobotInitials }}</div>
-          <div>
-            <h3>{{ selectedRobot.name }}</h3>
-            <p>{{ text(selectedVehicleProfile.model) }}</p>
-          </div>
-        </div>
-
-        <section class="vehicle-profile-panel" :aria-label="t('vehicleProfile')">
-          <div class="vehicle-profile-panel__heading">
-            <span class="section-kicker">{{ t('vehicleProfile') }}</span>
-            <strong>{{ text(selectedVehicleProfile.name) }}</strong>
-          </div>
-          <div class="vehicle-profile-selector">
-            <button
-              v-for="profile in vehicleProfiles"
-              :key="profile.id"
-              type="button"
-              :class="{ 'is-active': selectedVehicleProfileId === profile.id }"
-              :aria-pressed="selectedVehicleProfileId === profile.id"
-              :title="text(profile.description)"
-              @click="selectVehicleProfile(profile.id)"
-            >
-              <CarFront v-if="profile.id === 'patrol'" :size="16" />
-              <Wrench v-else-if="profile.id === 'manipulator'" :size="16" />
-              <PackageCheck v-else :size="16" />
-              <span>{{ text(profile.name) }}</span>
-            </button>
-          </div>
-          <p>{{ text(selectedVehicleProfile.description) }}</p>
-        </section>
-
-        <section class="command-panel" :aria-label="t('robotCommand')">
-          <div class="command-panel__heading">
-            <div>
-              <span class="section-kicker">{{ t('command') }}</span>
-              <h3>{{ t('taskDispatch') }}</h3>
-            </div>
-            <span :class="['run-state-pill', `is-${selectedRobot.runState}`]">
-              {{ runStateText(selectedRobot.runState) }}
-            </span>
-          </div>
-
-          <div class="destination-grid" :aria-label="t('target')">
-            <button
-              v-for="preset in taskPresets"
-              :key="preset.id"
-              type="button"
-              :class="{ 'is-active': selectedTaskPresetId === preset.id }"
-              :aria-pressed="selectedTaskPresetId === preset.id"
-              :disabled="!canUseTaskPreset(preset)"
-              @click="handleDispatchTask(preset.id)"
-            >
-              <MapPin :size="15" />
-              <span>{{ text(preset.title) }}</span>
-            </button>
-          </div>
-
-          <div class="task-preset-meta">
-            <span>{{ t('target') }} · {{ text(selectedTaskPreset.target) }}</span>
-            <small>{{ text(selectedTaskPreset.description) }}</small>
-          </div>
-
-          <div class="quick-control-grid">
-            <button
-              type="button"
-              data-testid="pause-task-button"
-              :disabled="!canPauseTask"
-              @click="handlePauseTask"
-            >
-              <Pause :size="15" />
-              <span>{{ t('pauseTask') }}</span>
-            </button>
-            <button
-              type="button"
-              data-testid="resume-task-button"
-              :disabled="!canResumeTask"
-              @click="handleResumeTask"
-            >
-              <Play :size="15" />
-              <span>{{ t('resumeTask') }}</span>
-            </button>
-          </div>
-
-          <div class="last-command-line">
-            <ClipboardList :size="14" />
-            <span>{{ t('lastCommand') }}</span>
-            <strong>{{ text(latestCommandLabel) }}</strong>
-          </div>
-
-          <div class="event-strip" :aria-label="t('commandLog')">
-            <div
-              v-for="entry in commandLogItems"
-              :key="entry.id"
-              :class="['event-strip-row', `is-${entry.level}`]"
-            >
-              <span>{{ formatCommandTime(entry.at) }}</span>
-              <strong>{{ text(entry.label) }}</strong>
-            </div>
-          </div>
-
-          <p
-            v-if="commandFeedback.message"
-            :class="['command-feedback', `is-${commandFeedback.state}`]"
-          >
-            {{ text(commandFeedback.message) }}
-          </p>
-        </section>
-
-        <div class="metric-stack">
-          <section class="metric-row">
-            <div class="metric-label">
-              <Battery :size="16" />
-              {{ t('battery') }}
-            </div>
-            <strong :class="getBatteryClass(selectedRobot.battery)">
-              {{ selectedRobot.battery }}%
-            </strong>
-            <div class="meter">
-              <span :style="{ width: `${selectedRobot.battery}%` }" />
-            </div>
-          </section>
-
-          <section class="metric-row">
-            <div class="metric-label">
-              <Gauge :size="16" />
-              {{ t('speed') }}
-            </div>
-            <strong>{{ selectedRobot.speed.toFixed(2) }} {{ t('speedUnit') }}</strong>
-            <div class="meter">
-              <span :style="{ width: toPercent(selectedRobot.speed, 2) }" />
-            </div>
-          </section>
-
-          <section class="metric-row">
-            <div class="metric-label">
-              <Signal :size="16" />
-              {{ t('signal') }}
-            </div>
-            <strong>{{ selectedRobot.signal }}%</strong>
-            <div class="meter">
-              <span :style="{ width: `${selectedRobot.signal}%` }" />
-            </div>
-          </section>
-        </div>
-
-        <dl class="status-list">
-          <div>
-            <dt><CircleDot :size="15" /> {{ t('runState') }}</dt>
-            <dd>{{ runStateText(selectedRobot.runState) }}</dd>
-          </div>
-          <div>
-            <dt><Activity :size="15" /> {{ t('currentTask') }}</dt>
-            <dd>{{ text(selectedRobot.task) }}</dd>
-          </div>
-          <div>
-            <dt><Zap :size="15" /> {{ t('driveMode') }}</dt>
-            <dd>{{ text(selectedRobot.mode) }}</dd>
-          </div>
-          <div>
-            <dt><MapPin :size="15" /> {{ t('location') }}</dt>
-            <dd>{{ text(selectedRobot.location) }}</dd>
-          </div>
-          <div>
-            <dt><Thermometer :size="15" /> {{ t('controllerTemp') }}</dt>
-            <dd>{{ selectedRobot.temperature }} C</dd>
-          </div>
-          <div>
-            <dt><Wifi :size="15" /> {{ t('lastUpdate') }}</dt>
-            <dd>{{ text(selectedRobot.lastSeen) }}</dd>
-          </div>
-        </dl>
-
-        <section v-if="selectedPartDetail" class="part-detail-panel" data-testid="part-detail-panel">
-          <div class="part-detail-panel__header">
-            <div>
-              <span class="section-kicker">{{ t('component3d') }}</span>
-              <h3>{{ text(selectedPartDetail.label) }}</h3>
-            </div>
-            <span :class="['state-badge', `is-${selectedPartDetail.status}`]">
-              {{ statusText(selectedPartDetail.status) }}
-            </span>
-          </div>
-          <p>{{ text(selectedPartDetail.description) }}</p>
-          <dl>
-            <div>
-              <dt>{{ t('partId') }}</dt>
-              <dd>{{ selectedPartDetail.id }}</dd>
-            </div>
-            <div>
-              <dt>{{ t('telemetry') }}</dt>
-              <dd>{{ selectedPartDetail.telemetry }}</dd>
-            </div>
-          </dl>
-        </section>
-
-        <section v-if="selectedObstacleDetail" class="part-detail-panel obstacle-detail-panel" data-testid="obstacle-detail-panel">
-          <div class="part-detail-panel__header">
-            <div>
-              <span class="section-kicker">{{ t('selectedObstacle') }}</span>
-              <h3>{{ text(selectedObstacleDetail.label) }}</h3>
-            </div>
-            <span :class="['state-badge', `is-${selectedObstacleDetail.level}`]">
-              {{ alertLevelText(selectedObstacleDetail.level) }}
-            </span>
-          </div>
-          <dl>
-            <div>
-              <dt>{{ t('obstacleSource') }}</dt>
-              <dd>{{ obstacleSourceText(selectedObstacleDetail.source) }}</dd>
-            </div>
-            <div>
-              <dt>{{ t('detectedBy') }}</dt>
-              <dd>{{ text(selectedObstacleDetail.detectedBy) }}</dd>
-            </div>
-            <div>
-              <dt>{{ t('distance') }}</dt>
-              <dd>{{ selectedObstacleDetail.distance }}</dd>
-            </div>
-            <div>
-              <dt>{{ t('position') }}</dt>
-              <dd>{{ formatObstaclePosition(selectedObstacleDetail) }}</dd>
-            </div>
-            <div>
-              <dt>ID</dt>
-              <dd>{{ selectedObstacleDetail.id }}</dd>
-            </div>
-          </dl>
-        </section>
-      </aside>
-    </section>
-
-    <section class="operations-grid" :aria-label="t('taskProgress')">
-      <article class="ops-panel task-panel">
-        <div class="ops-heading">
-          <div>
-            <span class="section-kicker">{{ t('mission') }}</span>
-            <h2>{{ t('taskProgress') }}</h2>
-          </div>
-          <span class="ops-value">{{ taskProgress }}%</span>
-        </div>
-        <div class="task-meter">
-          <span :style="{ width: `${taskProgress}%` }" />
-        </div>
-        <ol class="step-list">
-          <li
-            v-for="step in taskSteps"
-            :key="step.label"
-            :class="`is-${step.state}`"
-          >
-            <CheckCircle2 v-if="step.state === 'done'" :size="15" />
-            <CircleDot v-else :size="15" />
-            <span>{{ text(step.label) }}</span>
-          </li>
-        </ol>
-      </article>
-
-      <article class="ops-panel path-panel">
-        <div class="ops-heading">
-          <div>
-            <span class="section-kicker">{{ t('navigation') }}</span>
-            <h2>{{ t('pathPlanning') }}</h2>
-          </div>
-          <Route :size="20" />
-        </div>
-        <div class="path-summary">
-          <span>
-            <Navigation :size="15" />
-            {{ pathPlan.distance }}
-          </span>
-          <span>{{ t('eta') }} {{ pathPlan.eta }}</span>
-          <span>{{ text(pathPlan.mode) }}</span>
-        </div>
-        <ul class="waypoint-list">
-          <li
-            v-for="(waypoint, index) in pathPlan.waypoints"
-            :key="waypoint.name"
-            :class="{ 'is-reached': waypoint.reached, 'is-active': index === activeWaypointIndex }"
-          >
-            <span class="waypoint-marker" />
-            <div>
-              <strong>{{ text(waypoint.name) }}</strong>
-              <small>{{ text(waypoint.zone) }}</small>
-            </div>
-          </li>
-        </ul>
-
-      </article>
-
-      <article class="ops-panel alert-panel">
-        <div class="ops-heading">
-          <div>
-            <span class="section-kicker">{{ t('safety') }}</span>
-            <h2>{{ t('obstacleAlerts') }}</h2>
-          </div>
-          <span :class="['alert-count', { 'has-alerts': activeAlertCount > 0 }]">
-            <AlertTriangle :size="16" />
-            {{ activeAlertCount }}
-          </span>
-        </div>
-        <div class="alert-list">
-          <div
-            v-for="alert in obstacleAlerts"
-            :key="alert.id"
-            :class="['alert-row', `is-${alert.level}`, { 'is-active': selectedObstacleId === alert.id }]"
-            data-testid="alert-row"
-          >
-            <button
-              class="alert-summary"
-              type="button"
-              :aria-pressed="selectedObstacleId === alert.id"
-              @click="selectObstacle(alert.id)"
-            >
-              <span class="alert-icon">
-                <AlertTriangle :size="15" />
-              </span>
-              <div>
-                <strong>{{ text(alert.label) }}</strong>
-                <small>{{ alert.distance }} · {{ obstacleSourceText(alert.source) }}</small>
-              </div>
-            </button>
-          </div>
-        </div>
-        <p
-          v-if="alertFeedback.message"
-          :class="['command-feedback', `is-${alertFeedback.state}`]"
-          data-testid="alert-reroute-feedback"
-        >
-          {{ text(alertFeedback.message) }}
-        </p>
-      </article>
-
-      <article class="ops-panel sensor-panel">
-        <div class="ops-heading">
-          <div>
-            <span class="section-kicker">{{ t('perception') }}</span>
-            <h2>{{ t('sensorStatus') }}</h2>
-          </div>
-          <Radar :size="20" />
-        </div>
-        <div class="sensor-grid">
-          <section
-            v-for="sensor in sensorStatuses"
-            :key="sensor.id"
-            :class="['sensor-tile', `is-${sensor.health}`]"
-          >
-            <span class="sensor-health" />
-            <div>
-              <strong>{{ text(sensor.name) }}</strong>
-              <small>{{ text(sensor.type) }}</small>
-            </div>
-            <span>{{ text(sensor.value) }}</span>
-          </section>
-        </div>
-      </article>
     </section>
   </main>
 
@@ -1537,33 +1089,20 @@ function getPartTelemetry(partId: string) {
       class="target-confirmation-backdrop"
       data-testid="target-confirmation-dialog"
     >
-      <section
-        class="target-confirmation-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="target-confirmation-title"
-      >
+      <section class="target-confirmation-dialog" role="dialog" aria-modal="true">
         <header>
           <div>
             <span class="section-kicker">{{ t('target') }}</span>
-            <h2 id="target-confirmation-title">{{ t('confirmDestination') }}</h2>
+            <h2>{{ t('confirmDestination') }}</h2>
           </div>
-          <button
-            class="icon-button"
-            type="button"
-            :title="t('closeDialog')"
-            :aria-label="t('closeDialog')"
-            @click="cancelMapTargetSelection"
-          >
+          <button class="icon-button" type="button" :title="t('closeDialog')" @click="cancelMapTargetSelection">
             <X :size="18" />
           </button>
         </header>
-
         <div class="target-confirmation-dialog__target">
           <MapPin :size="18" />
           <strong>{{ text(selectedMapTarget.label) }}</strong>
         </div>
-
         <dl>
           <div>
             <dt>{{ t('position') }}</dt>
@@ -1578,11 +1117,8 @@ function getPartTelemetry(partId: string) {
             <dd>{{ formatTargetEta(selectedMapTarget.etaSeconds) }}</dd>
           </div>
         </dl>
-
         <div class="target-confirmation-dialog__actions">
-          <button type="button" @click="cancelMapTargetSelection">
-            {{ t('cancelTarget') }}
-          </button>
+          <button type="button" @click="cancelMapTargetSelection">{{ t('cancelTarget') }}</button>
           <button type="button" data-testid="confirm-map-target-button" @click="confirmMapTargetSelection">
             <Navigation :size="17" />
             <span>{{ t('navigateToTarget') }}</span>
@@ -1594,68 +1130,222 @@ function getPartTelemetry(partId: string) {
 
   <Teleport to="body">
     <div
-      v-if="obstacleDecisionOpen && activeObstacleDecision"
-      class="safety-decision-backdrop"
-      data-testid="obstacle-decision-dialog"
+      v-if="activeSheet"
+      class="console-sheet-backdrop"
+      data-testid="console-sheet"
+      @click.self="closeActiveSheet"
     >
-      <section
-        class="safety-decision-dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="safety-decision-title"
-        aria-describedby="safety-decision-description"
-      >
+      <section :class="['console-sheet', `is-${activeSheet}`]" role="dialog" aria-modal="true">
+        <template v-if="activeSheet === 'info'">
+          <header class="console-sheet__header">
+            <div>
+              <span class="section-kicker">{{ t('selectedUnit') }}</span>
+              <h2>{{ selectedRobot.name }}</h2>
+            </div>
+            <button class="icon-button" type="button" :title="t('closeDialog')" @click="closeActiveSheet">
+              <X :size="18" />
+            </button>
+          </header>
+
+          <div class="console-sheet__tabs" role="tablist">
+            <button
+              type="button"
+              :class="{ 'is-active': infoTab === 'device' }"
+              :aria-selected="infoTab === 'device'"
+              @click="infoTab = 'device'"
+            >
+              {{ t('deviceStatus') }}
+            </button>
+            <button
+              type="button"
+              :class="{ 'is-active': infoTab === 'mission' }"
+              :aria-selected="infoTab === 'mission'"
+              @click="infoTab = 'mission'"
+            >
+              {{ t('taskSafety') }}
+            </button>
+          </div>
+
+          <div v-if="infoTab === 'device'" class="console-sheet__content">
+            <div class="sheet-metric-grid">
+              <div>
+                <Battery :size="16" />
+                <span>{{ t('battery') }}</span>
+                <strong :class="getBatteryClass(selectedRobot.battery)">{{ selectedRobot.battery }}%</strong>
+              </div>
+              <div>
+                <Gauge :size="16" />
+                <span>{{ t('speed') }}</span>
+                <strong>{{ selectedRobot.speed.toFixed(2) }} {{ t('speedUnit') }}</strong>
+              </div>
+              <div>
+                <Signal :size="16" />
+                <span>{{ t('signal') }}</span>
+                <strong>{{ selectedRobot.signal }}%</strong>
+              </div>
+            </div>
+
+            <dl class="sheet-detail-list">
+              <div>
+                <dt>{{ t('vehicleProfile') }}</dt>
+                <dd>{{ text(selectedVehicleProfile.model) }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('runState') }}</dt>
+                <dd>{{ runStateText(selectedRobot.runState) }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('currentTask') }}</dt>
+                <dd>{{ text(selectedRobot.task) }}</dd>
+              </div>
+            </dl>
+
+            <section class="sheet-sensor-list" :aria-label="t('sensorStatus')">
+              <div class="sheet-section-heading">
+                <Radar :size="16" />
+                <h3>{{ t('sensorStatus') }}</h3>
+              </div>
+              <div v-for="sensor in sensorStatuses" :key="sensor.id" :class="['sheet-sensor-row', `is-${sensor.health}`]">
+                <span class="sensor-health" />
+                <strong>{{ text(sensor.name) }}</strong>
+                <span>{{ text(sensor.value) }}</span>
+              </div>
+            </section>
+          </div>
+
+          <div v-else class="console-sheet__content">
+            <section class="sheet-progress">
+              <div class="sheet-section-heading">
+                <h3>{{ t('taskProgress') }}</h3>
+                <strong>{{ taskProgress }}%</strong>
+              </div>
+              <div class="task-meter"><span :style="{ width: `${taskProgress}%` }" /></div>
+            </section>
+
+            <div class="sheet-route-summary">
+              <span><Navigation :size="15" /> {{ pathPlan.distance }}</span>
+              <span>{{ t('eta') }} {{ pathPlan.eta }}</span>
+              <span>{{ text(pathPlan.mode) }}</span>
+            </div>
+
+            <ol class="sheet-waypoint-list">
+              <li v-for="waypoint in pathPlan.waypoints" :key="waypoint.id" :class="{ 'is-reached': waypoint.reached }">
+                <span />
+                <strong>{{ text(waypoint.name) }}</strong>
+                <small>{{ text(waypoint.zone) }}</small>
+              </li>
+            </ol>
+
+            <section class="sheet-alert-section" :aria-label="t('obstacleAlerts')">
+              <div class="sheet-section-heading">
+                <AlertTriangle :size="16" />
+                <h3>{{ t('obstacleAlerts') }}</h3>
+              </div>
+              <p v-if="activeAlertCount === 0" class="sheet-empty-state">{{ text('Path clear') }}</p>
+              <button
+                v-for="alert in activeAlerts"
+                :key="alert.id"
+                type="button"
+                class="sheet-alert-row"
+                @click="selectObstacle(alert.id)"
+              >
+                <AlertTriangle :size="15" />
+                <span>{{ text(alert.label) }}</span>
+                <strong>{{ alert.distance }}</strong>
+              </button>
+              <button
+                v-if="canRerouteSelectedRobot"
+                type="button"
+                class="sheet-reroute-button"
+                @click="handleAlertReroute"
+              >
+                <Route :size="16" />
+                <span>{{ t('generateReroute') }}</span>
+              </button>
+              <p v-if="alertFeedback.message" :class="['sheet-feedback', `is-${alertFeedback.state}`]">
+                {{ text(alertFeedback.message) }}
+              </p>
+            </section>
+
+            <section class="sheet-command-log" :aria-label="t('commandLog')">
+              <div class="sheet-section-heading">
+                <ClipboardList :size="16" />
+                <h3>{{ t('commandLog') }}</h3>
+              </div>
+              <div v-for="entry in commandLogItems" :key="entry.id" class="sheet-command-log__row">
+                <span>{{ formatCommandTime(entry.at) }}</span>
+                <strong>{{ text(entry.label) }}</strong>
+              </div>
+            </section>
+          </div>
+        </template>
+
+        <template v-else-if="activeSheet === 'part' && selectedPartDetail">
+          <header class="console-sheet__header">
+            <div>
+              <span class="section-kicker">{{ t('component3d') }}</span>
+              <h2>{{ text(selectedPartDetail.label) }}</h2>
+            </div>
+            <button class="icon-button" type="button" :title="t('closeDialog')" @click="closeActiveSheet">
+              <X :size="18" />
+            </button>
+          </header>
+          <div class="console-sheet__content sheet-detail-content">
+            <span :class="['state-badge', `is-${selectedPartDetail.status}`]">{{ statusText(selectedPartDetail.status) }}</span>
+            <p>{{ text(selectedPartDetail.description) }}</p>
+            <dl class="sheet-detail-list">
+              <div><dt>{{ t('partId') }}</dt><dd>{{ selectedPartDetail.id }}</dd></div>
+              <div><dt>{{ t('telemetry') }}</dt><dd>{{ selectedPartDetail.telemetry }}</dd></div>
+            </dl>
+          </div>
+        </template>
+
+        <template v-else-if="activeSheet === 'obstacle' && selectedObstacleDetail">
+          <header class="console-sheet__header">
+            <div>
+              <span class="section-kicker">{{ t('selectedObstacle') }}</span>
+              <h2>{{ text(selectedObstacleDetail.label) }}</h2>
+            </div>
+            <button class="icon-button" type="button" :title="t('closeDialog')" @click="closeActiveSheet">
+              <X :size="18" />
+            </button>
+          </header>
+          <div class="console-sheet__content sheet-detail-content">
+            <span :class="['state-badge', `is-${selectedObstacleDetail.level}`]">{{ alertLevelText(selectedObstacleDetail.level) }}</span>
+            <dl class="sheet-detail-list">
+              <div><dt>{{ t('obstacleSource') }}</dt><dd>{{ obstacleSourceText(selectedObstacleDetail.source) }}</dd></div>
+              <div><dt>{{ t('detectedBy') }}</dt><dd>{{ text(selectedObstacleDetail.detectedBy) }}</dd></div>
+              <div><dt>{{ t('distance') }}</dt><dd>{{ selectedObstacleDetail.distance }}</dd></div>
+              <div><dt>{{ t('position') }}</dt><dd>{{ formatObstaclePosition(selectedObstacleDetail) }}</dd></div>
+            </dl>
+          </div>
+        </template>
+      </section>
+    </div>
+  </Teleport>
+
+  <Teleport to="body">
+    <div v-if="obstacleDecisionOpen && activeObstacleDecision" class="safety-decision-backdrop" data-testid="obstacle-decision-dialog">
+      <section class="safety-decision-dialog" role="alertdialog" aria-modal="true">
         <header class="safety-decision-dialog__header">
           <div class="safety-decision-dialog__title">
-            <span class="safety-decision-dialog__icon">
-              <AlertTriangle :size="20" />
-            </span>
+            <span class="safety-decision-dialog__icon"><AlertTriangle :size="20" /></span>
             <div>
               <span class="section-kicker">{{ t('safety') }}</span>
-              <h2 id="safety-decision-title">{{ t('safetyDecision') }}</h2>
+              <h2>{{ t('safetyDecision') }}</h2>
             </div>
           </div>
-          <button
-            class="icon-button safety-decision-dialog__close"
-            type="button"
-            :title="t('closeDialog')"
-            :aria-label="t('closeDialog')"
-            @click="closeObstacleDecision"
-          >
+          <button class="icon-button safety-decision-dialog__close" type="button" :title="t('closeDialog')" @click="closeObstacleDecision">
             <X :size="18" />
           </button>
         </header>
-
-        <p id="safety-decision-description" class="safety-decision-dialog__message">
-          {{ t('safetyDecisionMessage') }}
-        </p>
-
+        <p class="safety-decision-dialog__message">{{ t('safetyDecisionMessage') }}</p>
         <dl class="safety-decision-dialog__details">
-          <div>
-            <dt>{{ t('selectedObstacle') }}</dt>
-            <dd>{{ text(activeObstacleDecision.label) }}</dd>
-          </div>
-          <div>
-            <dt>{{ t('distance') }}</dt>
-            <dd>{{ activeObstacleDecision.distance }}</dd>
-          </div>
-          <div>
-            <dt>{{ t('detectedBy') }}</dt>
-            <dd>{{ text(activeObstacleDecision.detectedBy) }}</dd>
-          </div>
+          <div><dt>{{ t('selectedObstacle') }}</dt><dd>{{ text(activeObstacleDecision.label) }}</dd></div>
+          <div><dt>{{ t('distance') }}</dt><dd>{{ activeObstacleDecision.distance }}</dd></div>
+          <div><dt>{{ t('detectedBy') }}</dt><dd>{{ text(activeObstacleDecision.detectedBy) }}</dd></div>
         </dl>
-
         <div class="safety-decision-dialog__actions">
-          <button
-            class="safety-decision-dialog__hold"
-            type="button"
-            data-testid="safety-hold-button"
-            :disabled="!canControlSelectedRobot"
-            @click="handleSafetyHoldConfirmation"
-          >
-            <CircleStop :size="17" />
-            <span>{{ t('holdSafetyStop') }}</span>
-          </button>
           <button
             class="safety-decision-dialog__reroute"
             type="button"
@@ -1667,14 +1357,11 @@ function getPartTelemetry(partId: string) {
             <span>{{ t('generateReroute') }}</span>
           </button>
         </div>
-        <button
-          class="safety-decision-dialog__later"
-          type="button"
-          @click="closeObstacleDecision"
-        >
+        <button class="safety-decision-dialog__later" type="button" @click="closeObstacleDecision">
           {{ t('decideLater') }}
         </button>
       </section>
     </div>
   </Teleport>
+
 </template>
