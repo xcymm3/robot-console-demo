@@ -6,6 +6,7 @@ export interface StaticObstacleDefinition {
   id: string
   target: string
   label: string
+  alertLabel: string
   position: Vector3Tuple
   size: Vector3Tuple
   shape: NonNullable<RobotObstacleAlert['shape']>
@@ -16,6 +17,7 @@ export const staticObstacleDefinitions: StaticObstacleDefinition[] = [
     id: 'obs-point-a-pallet',
     target: 'Point A',
     label: 'Pallet on route to Point A',
+    alertLabel: 'Pallet blocking patrol route',
     position: obstaclePositions['Point A'],
     size: [0.58, 0.5, 0.52],
     shape: 'box',
@@ -24,9 +26,37 @@ export const staticObstacleDefinitions: StaticObstacleDefinition[] = [
     id: 'obs-point-b-pallet',
     target: 'Point B',
     label: 'Pallet on route to Point B',
+    alertLabel: 'Pallet blocking patrol route',
     position: obstaclePositions['Point B'],
     size: [0.58, 0.5, 0.52],
     shape: 'box',
+  },
+  {
+    id: 'obs-east-shipping-crate',
+    target: 'East storage aisle',
+    label: 'Shipping crate beside east storage aisle',
+    alertLabel: 'Shipping crate blocking east storage aisle',
+    position: [5.75, 0.4, 0.1],
+    size: [0.76, 0.8, 0.72],
+    shape: 'box',
+  },
+  {
+    id: 'obs-south-support-column',
+    target: 'South loading lane',
+    label: 'Support column beside south loading lane',
+    alertLabel: 'Support column blocking south loading lane',
+    position: [1.15, 0.9, -2.62],
+    size: [0.36, 1.8, 0.36],
+    shape: 'cylinder',
+  },
+  {
+    id: 'obs-north-cable-reel',
+    target: 'North staging area',
+    label: 'Cable reel in north staging area',
+    alertLabel: 'Cable reel blocking north staging area',
+    position: [-0.28, 0.34, 2.55],
+    size: [0.68, 0.68, 0.68],
+    shape: 'sphere',
   },
 ]
 
@@ -62,7 +92,9 @@ export function getStaticObstacleWithinRadius(position: Vector3Tuple, radius: nu
 }
 
 export function createStaticObstacleAlerts(robotPosition: Vector3Tuple): RobotObstacleAlert[] {
-  return staticObstacleDefinitions.map((obstacle) => createStaticObstacleAlert(robotPosition, obstacle.target))
+  return staticObstacleDefinitions.map((obstacle) => (
+    createStaticObstacleAlertFromDefinition(robotPosition, obstacle)
+  ))
 }
 
 export function createStaticObstacleAlertFromDefinition(
@@ -74,7 +106,7 @@ export function createStaticObstacleAlertFromDefinition(
 
   return {
     id: obstacle.id,
-    label: activeAlert ? 'Pallet blocking patrol route' : obstacle.label,
+    label: activeAlert ? obstacle.alertLabel : obstacle.label,
     distance: formatDistance(robotPosition, obstacle.position),
     level,
     source: activeAlert ? 'mockTelemetry' : 'safetySystem',
