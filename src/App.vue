@@ -588,7 +588,7 @@ function handleMapTargetSelect(position: Vector3Tuple) {
 
   const obstacle = getStaticObstacleWithinRadius(
     targetPosition,
-    robotSafetyRadius + obstacleSafetyRadius + 0.08,
+    robotSafetyRadius + obstacleSafetyRadius,
   )
   if (obstacle) {
     applyCommandResult({ ok: false, reason: 'Target is inside obstacle safety envelope' }, 'Task dispatched')
@@ -843,6 +843,7 @@ function runStateText(state: string) {
     executing: 'Executing',
     paused: 'Paused',
     blocked: 'Blocked',
+    reversing: 'Reversing',
     rerouting: 'Rerouting',
     arrived: 'Arrived',
     returning: 'Returning',

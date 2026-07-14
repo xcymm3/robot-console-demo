@@ -81,7 +81,7 @@ export const targetPositions: Record<string, Vector3Tuple> = {
 }
 
 export const obstaclePositions: Record<string, Vector3Tuple> = {
-  'Point A': [2.85, 0.24, 1.05],
+  'Point A': [2.85, 0.24, 0.2],
 }
 
 export const robotSafetyRadius = 0.72

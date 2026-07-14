@@ -18,6 +18,7 @@ export type RobotRunState =
   | 'executing'
   | 'paused'
   | 'blocked'
+  | 'reversing'
   | 'rerouting'
   | 'arrived'
   | 'returning'
