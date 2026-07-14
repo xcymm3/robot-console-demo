@@ -365,9 +365,9 @@ watch(
   () => {
     const robot = selectedRobot.value
 
-    return [robot.id, ...robot.position, robot.heading] as const
+    return [robot.id, ...robot.position, robot.heading, robot.runState] as const
   },
-  () => syncVisualRobotPose(),
+  () => syncVisualRobotPose(selectedRobot.value.runState !== 'moving'),
   { immediate: true },
 )
 
