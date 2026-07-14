@@ -2,7 +2,6 @@ import type { Vector3Tuple } from '@xcymm3/tres-insight'
 import { createInitialFleet } from '../data/initialFleet'
 import {
   isPointWithinNavigableMap,
-  navigableMapBounds,
   navigationCruiseSpeedMetersPerSecond,
   obstacleSafetyRadius,
   robotSafetyRadius,
@@ -31,26 +30,11 @@ import type {
 type ReadyState = 'connecting' | 'open' | 'closed'
 type MockSocketMessageEvent = { data: string }
 type MockSocketEvent = { type: 'open' | 'close' }
-type GridCell = { x: number; z: number }
-type GridBounds = {
-  minX: number
-  minZ: number
-  width: number
-  height: number
-}
-type RecoveryReroutePlan = {
-  reversePath: Vector3Tuple[]
-  reroutePath: Vector3Tuple[]
-}
 
-const rerouteGridStep = 0.25
-const rerouteSearchLimit = 12000
 const geometryEpsilon = 0.01
-const recoveryProgressStep = 2
-const recoveryReverseProgressPerTick = 18
-const recoveryReverseSpeedMetersPerSecond = 0.65
+const simpleDetourPadding = 0.4
+const safeStopProgressGap = 0.03
 const regularRouteProgressPerTick = 12
-const reroutedRouteProgressPerTick = 14
 
 export interface DispatchTaskInput {
   type: RobotTaskType
@@ -317,299 +301,90 @@ function createDirectPath(start: Vector3Tuple, targetPosition: Vector3Tuple): Ve
   return compactPath([start, targetPosition])
 }
 
-function createRerouteBounds(): GridBounds {
-  return {
-    minX: navigableMapBounds.minX,
-    minZ: navigableMapBounds.minZ,
-    width: Math.round((navigableMapBounds.maxX - navigableMapBounds.minX) / rerouteGridStep) + 1,
-    height: Math.round((navigableMapBounds.maxZ - navigableMapBounds.minZ) / rerouteGridStep) + 1,
-  }
-}
+function segmentProgress(point: Vector3Tuple, start: Vector3Tuple, end: Vector3Tuple) {
+  const dx = end[0] - start[0]
+  const dz = end[2] - start[2]
+  const lengthSquared = dx * dx + dz * dz
 
-function getGridCellKey(cell: GridCell) {
-  return `${cell.x}:${cell.z}`
-}
+  if (lengthSquared <= 0.000001) return 0
 
-function isGridCellInBounds(cell: GridCell, bounds: GridBounds) {
-  return cell.x >= 0 && cell.x < bounds.width && cell.z >= 0 && cell.z < bounds.height
-}
-
-function toGridCell(position: Vector3Tuple, bounds: GridBounds): GridCell {
-  return {
-    x: clamp(Math.round((position[0] - bounds.minX) / rerouteGridStep), 0, bounds.width - 1),
-    z: clamp(Math.round((position[2] - bounds.minZ) / rerouteGridStep), 0, bounds.height - 1),
-  }
-}
-
-function toWorldPosition(cell: GridCell, bounds: GridBounds): Vector3Tuple {
-  return [
-    round(bounds.minX + cell.x * rerouteGridStep, 3),
+  return clamp(
+    ((point[0] - start[0]) * dx + (point[2] - start[2]) * dz) / lengthSquared,
     0,
-    round(bounds.minZ + cell.z * rerouteGridStep, 3),
-  ]
+    1,
+  )
 }
 
-function isPositionBlocked(position: Vector3Tuple) {
-  return staticObstacleDefinitions.some((obstacle) => (
-    isPositionInsideObstacleEnvelope(position, obstacle)
-  ))
-}
-
-function isGridCellBlocked(cell: GridCell, bounds: GridBounds) {
-  return !isGridCellInBounds(cell, bounds) || isPositionBlocked(toWorldPosition(cell, bounds))
-}
-
-function canTraverseGridEdge(from: GridCell, to: GridCell, bounds: GridBounds) {
-  if (isGridCellBlocked(to, bounds)) return false
-
-  return pathClearsStaticObstacles([
-    toWorldPosition(from, bounds),
-    toWorldPosition(to, bounds),
-  ])
-}
-
-function findNearestNavigableCell(
-  position: Vector3Tuple,
-  bounds: GridBounds,
-) {
-  const origin = toGridCell(position, bounds)
-  let bestCell: GridCell | undefined
-  let bestDistance = Number.POSITIVE_INFINITY
-  const maxSearchRadius = Math.max(bounds.width, bounds.height)
-
-  for (let radius = 0; radius <= maxSearchRadius; radius += 1) {
-    for (let offsetX = -radius; offsetX <= radius; offsetX += 1) {
-      for (let offsetZ = -radius; offsetZ <= radius; offsetZ += 1) {
-        if (Math.max(Math.abs(offsetX), Math.abs(offsetZ)) !== radius) continue
-
-        const cell = { x: origin.x + offsetX, z: origin.z + offsetZ }
-        if (isGridCellBlocked(cell, bounds)) continue
-
-        const worldPosition = toWorldPosition(cell, bounds)
-        if (!pathClearsStaticObstacles([position, worldPosition])) continue
-
-        const distance = distanceBetween(position, worldPosition)
-        if (distance < bestDistance) {
-          bestCell = cell
-          bestDistance = distance
-        }
-      }
-    }
-
-    if (bestCell) return bestCell
-  }
-
-  return undefined
-}
-
-function gridHeuristic(a: GridCell, b: GridCell) {
-  return Math.hypot(a.x - b.x, a.z - b.z) * rerouteGridStep
-}
-
-function simplifyPath(path: Vector3Tuple[]) {
-  if (path.length <= 2) return compactPath(path)
-
-  const simplified = [path[0]]
-  let fromIndex = 0
-
-  while (fromIndex < path.length - 1) {
-    let toIndex = path.length - 1
-
-    while (
-      toIndex > fromIndex + 1
-      && !pathClearsStaticObstacles([path[fromIndex], path[toIndex]])
-    ) {
-      toIndex -= 1
-    }
-
-    simplified.push(path[toIndex])
-    fromIndex = toIndex
-  }
-
-  return compactPath(simplified)
-}
-
-function findGridPath(
+function createSimpleDetourCandidate(
   start: Vector3Tuple,
   targetPosition: Vector3Tuple,
+  obstacles: StaticObstacleDefinition[],
+  side: -1 | 1,
 ) {
-  const bounds = createRerouteBounds()
+  const dx = targetPosition[0] - start[0]
+  const dz = targetPosition[2] - start[2]
+  const length = Math.hypot(dx, dz)
 
-  if (bounds.width * bounds.height > rerouteSearchLimit) return undefined
+  if (length <= 0.000001) return undefined
 
-  const startCell = findNearestNavigableCell(start, bounds)
-  const targetCell = findNearestNavigableCell(targetPosition, bounds)
+  const directionX = dx / length
+  const directionZ = dz / length
+  const normalX = -directionZ * side
+  const normalZ = directionX * side
+  const points: Vector3Tuple[] = [start]
 
-  if (!startCell || !targetCell) return undefined
+  obstacles.forEach((obstacle, index) => {
+    const clearance = getNavigationSafetyRadius(obstacle) + simpleDetourPadding
+    const entry = index === 0
+      ? [
+        start[0] + normalX * clearance,
+        0,
+        start[2] + normalZ * clearance,
+      ] as Vector3Tuple
+      : [
+        obstacle.position[0] - directionX * clearance + normalX * clearance,
+        0,
+        obstacle.position[2] - directionZ * clearance + normalZ * clearance,
+      ] as Vector3Tuple
+    const exit: Vector3Tuple = [
+      obstacle.position[0] + directionX * clearance + normalX * clearance,
+      0,
+      obstacle.position[2] + directionZ * clearance + normalZ * clearance,
+    ]
 
-  const startKey = getGridCellKey(startCell)
-  const targetKey = getGridCellKey(targetCell)
-  const openCells: GridCell[] = [startCell]
-  const openKeys = new Set([startKey])
-  const closedKeys = new Set<string>()
-  const cells = new Map<string, GridCell>([[startKey, startCell], [targetKey, targetCell]])
-  const cameFrom = new Map<string, string>()
-  const gScore = new Map<string, number>([[startKey, 0]])
-  const neighborOffsets: Array<[number, number, number]> = [
-    [1, 0, 1],
-    [-1, 0, 1],
-    [0, 1, 1],
-    [0, -1, 1],
-    [1, 1, Math.SQRT2],
-    [1, -1, Math.SQRT2],
-    [-1, 1, Math.SQRT2],
-    [-1, -1, Math.SQRT2],
-  ]
-  let searchedCells = 0
+    points.push(entry, exit)
+  })
 
-  while (openCells.length > 0 && searchedCells < rerouteSearchLimit) {
-    let lowestIndex = 0
-    let lowestScore = Number.POSITIVE_INFINITY
+  points.push(targetPosition)
+  const path = compactPath(points)
 
-    openCells.forEach((cell, index) => {
-      const cellKey = getGridCellKey(cell)
-      const score = (gScore.get(cellKey) ?? Number.POSITIVE_INFINITY) + gridHeuristic(cell, targetCell)
-
-      if (score < lowestScore) {
-        lowestScore = score
-        lowestIndex = index
-      }
-    })
-
-    const current = openCells.splice(lowestIndex, 1)[0]
-    if (!current) break
-
-    const currentKey = getGridCellKey(current)
-    openKeys.delete(currentKey)
-    if (currentKey === targetKey) {
-      const pathCells: GridCell[] = []
-      let pathKey = currentKey
-
-      while (true) {
-        const cell = cells.get(pathKey)
-        if (!cell) return undefined
-
-        pathCells.push(cell)
-        const parentKey = cameFrom.get(pathKey)
-        if (!parentKey) break
-        pathKey = parentKey
-      }
-
-      const gridPath = compactPath([
-        start,
-        ...pathCells.reverse().map((cell) => toWorldPosition(cell, bounds)),
-        targetPosition,
-      ])
-      const simplifiedPath = simplifyPath(gridPath)
-
-      if (pathClearsStaticObstacles(simplifiedPath)) return simplifiedPath
-      return pathClearsStaticObstacles(gridPath) ? gridPath : undefined
-    }
-
-    closedKeys.add(currentKey)
-    searchedCells += 1
-    const currentCost = gScore.get(currentKey) ?? Number.POSITIVE_INFINITY
-
-    neighborOffsets.forEach(([offsetX, offsetZ, cost]) => {
-      const neighbor = { x: current.x + offsetX, z: current.z + offsetZ }
-      const neighborKey = getGridCellKey(neighbor)
-
-      if (closedKeys.has(neighborKey) || !canTraverseGridEdge(current, neighbor, bounds)) return
-
-      if (offsetX !== 0 && offsetZ !== 0) {
-        const horizontalCell = { x: current.x + offsetX, z: current.z }
-        const verticalCell = { x: current.x, z: current.z + offsetZ }
-
-        if (
-          isGridCellBlocked(horizontalCell, bounds)
-          || isGridCellBlocked(verticalCell, bounds)
-        ) {
-          return
-        }
-      }
-
-      const tentativeCost = currentCost + cost * rerouteGridStep
-      if (tentativeCost >= (gScore.get(neighborKey) ?? Number.POSITIVE_INFINITY)) return
-
-      cells.set(neighborKey, neighbor)
-      cameFrom.set(neighborKey, currentKey)
-      gScore.set(neighborKey, tentativeCost)
-
-      if (!openKeys.has(neighborKey)) {
-        openCells.push(neighbor)
-        openKeys.add(neighborKey)
-      }
-    })
-  }
-
-  return undefined
+  if (!path.every((position) => isPointWithinNavigableMap(position))) return undefined
+  return pathClearsStaticObstacles(path) ? path : undefined
 }
 
-function createReroutePath(start: Vector3Tuple, targetPosition: Vector3Tuple) {
+function createSimpleReroutePath(start: Vector3Tuple, targetPosition: Vector3Tuple) {
   const directPath = createDirectPath(start, targetPosition)
 
   if (pathClearsStaticObstacles(directPath)) return directPath
 
-  return findGridPath(start, targetPosition)
-}
+  const blockingObstacles = staticObstacleDefinitions
+    .filter((obstacle) => !pathClearsObstacle(directPath, obstacle))
+    .sort((left, right) => (
+      segmentProgress(left.position, start, targetPosition)
+      - segmentProgress(right.position, start, targetPosition)
+    ))
+  const candidates = ([-1, 1] as const)
+    .map((side) => createSimpleDetourCandidate(start, targetPosition, blockingObstacles, side))
+    .filter((path): path is Vector3Tuple[] => Boolean(path))
+    .sort((left, right) => pathDistance(left) - pathDistance(right))
 
-function createReversePath(
-  position: Vector3Tuple,
-  previousPath: Vector3Tuple[],
-  fromProgress: number,
-  toProgress: number,
-) {
-  const reversePath: Vector3Tuple[] = [position]
-
-  for (
-    let progress = fromProgress - recoveryProgressStep;
-    progress > toProgress;
-    progress -= recoveryProgressStep
-  ) {
-    reversePath.push(interpolatePath(previousPath, progress))
-  }
-
-  reversePath.push(interpolatePath(previousPath, toProgress))
-  return compactPath(reversePath)
-}
-
-function createRecoveryReroutePlan(
-  position: Vector3Tuple,
-  targetPosition: Vector3Tuple,
-  previousPath: Vector3Tuple[],
-  routeProgress: number,
-): RecoveryReroutePlan | undefined {
-  const candidateProgresses: number[] = []
-
-  for (
-    let progress = Math.max(routeProgress - recoveryProgressStep, 0);
-    progress > 0;
-    progress -= recoveryProgressStep
-  ) {
-    candidateProgresses.push(progress)
-  }
-
-  candidateProgresses.push(0)
-
-  for (const progress of candidateProgresses) {
-    const reversePath = createReversePath(position, previousPath, routeProgress, progress)
-    if (!pathClearsStaticObstacles(reversePath)) continue
-
-    const recoveryPosition = interpolatePath(previousPath, progress)
-    const reroutePath = createReroutePath(recoveryPosition, targetPosition)
-
-    if (!reroutePath || !pathClearsStaticObstacles(reroutePath)) continue
-
-    return { reversePath, reroutePath }
-  }
-
-  return undefined
+  return candidates[0]
 }
 
 function createWaypoints(robot: ConsoleRobot, path: Vector3Tuple[]): RobotWaypoint[] {
   const target = robot.currentTask?.target ?? 'Start point'
   const progress = robot.taskProgress
-  const bypassLabel = ['reversing', 'rerouting', 'moving'].includes(robot.runState)
+  const bypassLabel = path.length > 2
     ? 'Obstacle bypass'
     : 'Obstacle check'
 
@@ -737,7 +512,7 @@ function findStopProgressBeforeObstacle(
         }
       }
 
-      return round(safeProgress, 3)
+      return round(Math.max(safeProgress - safeStopProgressGap, fromProgress), 3)
     }
 
     previousProgress = progress
@@ -845,9 +620,6 @@ export class MockRobotRuntime {
   private sequence = 0
   private robots = createRuntimeFleet()
   private routeProgress = new Map<string, number>()
-  private reroutedTaskIds = new Set<string>()
-  private rerouteCountdown = new Map<string, number>()
-  private recoveryReroutes = new Map<string, RecoveryReroutePlan>()
 
   start() {
     if (this.intervalId || this.openTimeoutId) return
@@ -883,9 +655,6 @@ export class MockRobotRuntime {
     const robot = this.findRobot(robotId)
     if (!robot) return makeResult(false, 'Robot not found')
     if (robot.runState === 'offline') return makeResult(false, 'Robot is offline')
-    if (robot.runState === 'blocked') return makeResult(false, 'Reroute required before new dispatch')
-
-    const previousTaskId = robot.currentTask?.id
     const targetPosition = getTargetPosition(input.target, input.targetPosition)
     const nextPath = input.path ?? createDirectPath(robot.position, targetPosition)
 
@@ -919,9 +688,6 @@ export class MockRobotRuntime {
     resetObstaclesToMap(robot)
     robot.waypoints = createWaypoints(robot, robot.path)
     this.routeProgress.set(robot.id, 0)
-    this.rerouteCountdown.delete(robot.id)
-    this.recoveryReroutes.delete(robot.id)
-    if (previousTaskId) this.reroutedTaskIds.delete(previousTaskId)
     appendCommandLog(robot, 'dispatchTask', `Dispatch to ${input.target} accepted`)
     this.emitRobot(robot.id)
 
@@ -983,8 +749,6 @@ export class MockRobotRuntime {
     resetObstaclesToMap(robot)
     robot.waypoints = createWaypoints(robot, robot.path)
     this.routeProgress.set(robot.id, 0)
-    this.rerouteCountdown.delete(robot.id)
-    this.recoveryReroutes.delete(robot.id)
     appendCommandLog(robot, 'returnToDock', 'Return command accepted')
     this.emitRobot(robot.id)
 
@@ -1001,7 +765,6 @@ export class MockRobotRuntime {
     robot.mode = 'Safety hold'
     robot.speed = 0
     robot.task = 'Emergency stop'
-    this.recoveryReroutes.delete(robot.id)
     upsertObstacle(robot, createObstacleAlert(robot))
     normalizeSensors(robot)
     appendCommandLog(robot, 'emergencyStop', 'Emergency stop engaged', 'danger')
@@ -1041,8 +804,6 @@ export class MockRobotRuntime {
     resetObstaclesToMap(robot)
     robot.waypoints = createWaypoints(robot, robot.path)
     this.routeProgress.delete(robot.id)
-    this.rerouteCountdown.delete(robot.id)
-    this.recoveryReroutes.delete(robot.id)
     appendCommandLog(robot, 'resetTask', 'Task reset')
     this.emitRobot(robot.id)
 
@@ -1057,49 +818,15 @@ export class MockRobotRuntime {
 
     const target = robot.currentTask?.target ?? 'Point A'
     const targetPosition = getTargetPosition(target, robot.currentTask?.targetPosition)
-    const currentRouteProgress = this.routeProgress.get(robot.id) ?? 0
-    const nextPath = path ?? createReroutePath(robot.position, targetPosition)
+    const nextPath = path ?? createSimpleReroutePath(robot.position, targetPosition)
 
-    if (nextPath) {
-      if (!pathClearsStaticObstacles(nextPath)) {
-        return makeResult(false, 'Reroute path still intersects obstacle envelope')
-      }
-
-      this.activateReroute(robot, nextPath, 'Reroute plan generated')
-      this.emitRobot(robot.id)
-
-      return makeResult(true)
+    if (!nextPath) return makeResult(false, 'No simple reroute path found')
+    if (!pathClearsStaticObstacles(nextPath)) {
+      return makeResult(false, 'Reroute path still intersects obstacle envelope')
     }
 
-    const recoveryPlan = createRecoveryReroutePlan(
-        robot.position,
-        targetPosition,
-        robot.path,
-        currentRouteProgress,
-      )
-
-    if (!recoveryPlan) {
-      return makeResult(false, 'No safe reroute path found')
-    }
-
-    this.recoveryReroutes.set(robot.id, recoveryPlan)
-    robot.path = recoveryPlan.reversePath
-    robot.runState = 'reversing'
-    robot.task = 'Reversing to reroute point'
-    robot.mode = 'Recovery reverse'
-    robot.speed = 0
-    robot.waypoints = createWaypoints(robot, robot.path)
-    this.routeProgress.set(robot.id, 0)
-    this.rerouteCountdown.delete(robot.id)
-    appendCommandLog(robot, 'reroutePath', 'Reverse recovery route generated', 'warning')
-    this.emitRobot(robot.id)
-
-    return makeResult(true)
-  }
-
-  private activateReroute(robot: ConsoleRobot, path: Vector3Tuple[], logLabel: string) {
-    robot.path = path
-    robot.heading = samplePath(path, 0, robot.heading).heading
+    robot.path = nextPath
+    robot.heading = samplePath(nextPath, 0, robot.heading).heading
     robot.runState = 'rerouting'
     robot.task = 'Rerouting around obstacle'
     robot.mode = 'Autonomous planning'
@@ -1115,12 +842,12 @@ export class MockRobotRuntime {
         }
         : alert
     ))
-    robot.waypoints = createWaypoints(robot, path)
+    robot.waypoints = createWaypoints(robot, nextPath)
     this.routeProgress.set(robot.id, 0)
-    this.rerouteCountdown.set(robot.id, 0)
-    this.recoveryReroutes.delete(robot.id)
-    if (robot.currentTask) this.reroutedTaskIds.add(robot.currentTask.id)
-    appendCommandLog(robot, 'reroutePath', logLabel)
+    appendCommandLog(robot, 'reroutePath', 'Reroute plan generated')
+    this.emitRobot(robot.id)
+
+    return makeResult(true)
   }
 
   private emitBatch() {
@@ -1180,66 +907,25 @@ export class MockRobotRuntime {
   private advanceRunState(robot: ConsoleRobot) {
     if (robot.runState === 'offline') return
 
-    if (robot.runState === 'reversing') {
-      const recoveryPlan = this.recoveryReroutes.get(robot.id)
-
-      if (!recoveryPlan) {
-        robot.runState = 'blocked'
-        robot.task = 'Recovery route unavailable'
-        robot.mode = 'Safety hold'
-        robot.speed = 0
-        return
-      }
-
-      const currentProgress = this.routeProgress.get(robot.id) ?? 0
-      const nextProgress = clamp(currentProgress + recoveryReverseProgressPerTick, 0, 100)
-      const reverseSample = samplePath(recoveryPlan.reversePath, nextProgress, robot.heading)
-      this.routeProgress.set(robot.id, nextProgress)
-      robot.position = reverseSample.position
-      robot.heading = reverseSample.heading + Math.PI
-
-      if (nextProgress >= 100) {
-        this.activateReroute(robot, recoveryPlan.reroutePath, 'Reverse recovery complete')
-      }
-
-      return
-    }
-
     if (robot.runState === 'rerouting') {
-      const ticks = this.rerouteCountdown.get(robot.id) ?? 0
-      robot.taskProgress = round(clamp(robot.taskProgress + 2, 52, 58), 1)
-
-      if (ticks <= 0) {
-        robot.runState = 'moving'
-        robot.task = robot.currentTask?.title ?? 'Moving to target'
-        robot.mode = 'Autonomous'
-        appendCommandLog(robot, 'reroutePath', 'Reroute accepted')
-      } else {
-        this.rerouteCountdown.set(robot.id, ticks - 1)
-        return
-      }
+      robot.runState = 'moving'
+      robot.task = robot.currentTask?.title ?? 'Moving to target'
+      robot.mode = 'Autonomous'
+      appendCommandLog(robot, 'reroutePath', 'Reroute accepted')
     }
 
     if (robot.runState !== 'moving') return
 
-    const taskId = robot.currentTask?.id
     const target = robot.currentTask?.target ?? 'Point A'
     const targetPosition = getTargetPosition(target, robot.currentTask?.targetPosition)
-    const isRerouted = taskId ? this.reroutedTaskIds.has(taskId) : false
     const currentRouteProgress = this.routeProgress.get(robot.id) ?? 0
-    const nextRouteProgress = clamp(
-      currentRouteProgress + (isRerouted ? reroutedRouteProgressPerTick : regularRouteProgressPerTick),
-      0,
-      100,
-    )
+    const nextRouteProgress = clamp(currentRouteProgress + regularRouteProgressPerTick, 0, 100)
     const nextSample = samplePath(robot.path, nextRouteProgress, robot.heading)
-    const detectedObstacle = isRerouted
-      ? undefined
-      : findSafetyStopOnPath(
-        robot.path,
-        currentRouteProgress,
-        nextRouteProgress,
-      )
+    const detectedObstacle = findSafetyStopOnPath(
+      robot.path,
+      currentRouteProgress,
+      nextRouteProgress,
+    )
 
     if (detectedObstacle) {
       this.routeProgress.set(robot.id, detectedObstacle.stopProgress)
@@ -1273,9 +959,7 @@ export class MockRobotRuntime {
       return
     }
 
-    robot.taskProgress = isRerouted
-      ? round(clamp(55 + nextRouteProgress * 0.45, 55, 99), 1)
-      : round(clamp(nextRouteProgress * 1.08, 0, 42), 1)
+    robot.taskProgress = round(clamp(Math.max(robot.taskProgress, nextRouteProgress), 0, 99), 1)
   }
 
   private advanceTelemetry(robot: ConsoleRobot, at: number) {
@@ -1293,18 +977,6 @@ export class MockRobotRuntime {
       robot.temperature = round(clamp(robot.temperature - 0.04, 30, 42), 1)
       robot.lastSeen = 'Live'
       robot.waypoints = createWaypoints(robot, robot.path)
-      return
-    }
-
-    if (robot.runState === 'reversing') {
-      robot.speed = -recoveryReverseSpeedMetersPerSecond
-      robot.signal = Math.round(clamp(robot.signal + wave(this.sequence, 0.2) * 2, 72, 100))
-      robot.temperature = round(clamp(robot.temperature + 0.03, 31, 48), 1)
-      robot.battery = round(clamp(robot.battery - 0.02, 0, 100), 1)
-      robot.lastSeen = 'Live'
-      updateObstacleDistances(robot)
-      robot.waypoints = createWaypoints(robot, robot.path)
-      robot.updatedAt = at
       return
     }
 

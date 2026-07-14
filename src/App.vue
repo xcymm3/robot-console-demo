@@ -421,10 +421,6 @@ const canControlSelectedRobot = computed(() => (
   connectionState.value === 'live' && selectedRobot.value.status !== 'offline'
 ))
 
-const canDispatchTask = computed(() => (
-  canControlSelectedRobot.value && selectedRobot.value.runState !== 'blocked'
-))
-
 const canPauseTask = computed(() => (
   canControlSelectedRobot.value
   && ['moving', 'rerouting'].includes(selectedRobot.value.runState)
@@ -574,11 +570,6 @@ function formatTargetEta(totalSeconds: number) {
 }
 
 function handleMapTargetSelect(position: Vector3Tuple) {
-  if (!canDispatchTask.value) {
-    applyCommandResult({ ok: false, reason: 'AMR is already executing a task' }, 'Task dispatched')
-    return
-  }
-
   const patrolTarget = findPatrolTarget(position)
   const targetPosition = patrolTarget?.position ?? position
   if (!isPointWithinNavigableMap(targetPosition)) {
@@ -843,7 +834,6 @@ function runStateText(state: string) {
     executing: 'Executing',
     paused: 'Paused',
     blocked: 'Blocked',
-    reversing: 'Reversing',
     rerouting: 'Rerouting',
     arrived: 'Arrived',
     returning: 'Returning',

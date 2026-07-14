@@ -80,7 +80,7 @@ const taskSteps = computed<Array<{ label: string, state: StepState }>>(() => {
   const offline = robot.status === 'offline'
   const blocked = robot.runState === 'blocked'
   const moving = robot.runState === 'moving'
-  const rerouting = robot.runState === 'rerouting' || robot.runState === 'reversing'
+  const rerouting = robot.runState === 'rerouting'
   const arrived = robot.runState === 'arrived'
 
   return [
@@ -246,7 +246,6 @@ function getPathPlanMode(robot: ConsoleRobot) {
   if (robot.runState === 'paused') return 'Paused'
   if (robot.runState === 'planning') return 'Planning'
   if (robot.runState === 'moving') return 'Moving'
-  if (robot.runState === 'reversing') return 'Reversing'
   if (robot.runState === 'rerouting') return 'Rerouting'
   if (robot.runState === 'arrived') return 'Arrived'
   if (robot.runState === 'returning') return 'Returning'

@@ -57,31 +57,20 @@ export const pointBTarget: PatrolTargetMarker = {
   color: '#a3e635',
 }
 
-export const cornerTarget: PatrolTargetMarker = {
-  id: 'corner-point',
-  label: 'C',
-  name: 'Corner inspection point',
-  zone: 'Right-angle aisle',
-  position: [3.2, 0, -3.85],
-  color: '#f472b6',
-}
-
 export const patrolTargets: PatrolTargetMarker[] = [
   startTarget,
   pointATarget,
   pointBTarget,
-  cornerTarget,
 ]
 
 export const targetPositions: Record<string, Vector3Tuple> = {
   'Point A': pointATarget.position,
   'Point B': pointBTarget.position,
-  'Corner inspection point': cornerTarget.position,
   'Start point': startPoint,
 }
 
 export const obstaclePositions: Record<string, Vector3Tuple> = {
-  'Point A': [2.85, 0.24, 0.2],
+  'Point A': [2.55, 0.24, 1],
 }
 
 export const robotSafetyRadius = 0.72
