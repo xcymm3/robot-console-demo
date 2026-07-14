@@ -36,6 +36,7 @@ import {
 } from './adapters/tresInsightScene'
 import MapTargetMarkers from './components/MapTargetMarkers.vue'
 import MapTargetPicker from './components/MapTargetPicker.vue'
+import MapNavigationBounds from './components/MapNavigationBounds.vue'
 import {
   isPointWithinNavigableMap,
   mapMetersPerSceneUnit,
@@ -1076,6 +1077,7 @@ function getPartTelemetry(partId: string) {
           <RobotViewport ref="robotViewportRef" :config="sceneConfig" @click="handleViewportMapClick">
             <RobotModelViewer :config="robotConfig" @partclick="handleRobotPartClick" />
             <SensorField :config="sensorFieldConfig" @obstacleclick="handleObstacleClick" />
+            <MapNavigationBounds />
             <MapTargetMarkers :targets="patrolTargets" :active-target="activeTargetName" />
             <MapTargetPicker
               :preview-position="mapTargetMarkerPosition"

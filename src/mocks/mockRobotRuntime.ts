@@ -33,7 +33,8 @@ type MockSocketMessageEvent = { data: string }
 type MockSocketEvent = { type: 'open' | 'close' }
 
 const geometryEpsilon = 0.01
-const simpleDetourPadding = 0.4
+const rerouteWaypointPadding = 0.18
+const rerouteWaypointCount = 16
 const safeStopProgressGap = 0.03
 const simulationTickMilliseconds = 100
 
@@ -302,84 +303,65 @@ function createDirectPath(start: Vector3Tuple, targetPosition: Vector3Tuple): Ve
   return compactPath([start, targetPosition])
 }
 
-function segmentProgress(point: Vector3Tuple, start: Vector3Tuple, end: Vector3Tuple) {
-  const dx = end[0] - start[0]
-  const dz = end[2] - start[2]
-  const lengthSquared = dx * dx + dz * dz
-
-  if (lengthSquared <= 0.000001) return 0
-
-  return clamp(
-    ((point[0] - start[0]) * dx + (point[2] - start[2]) * dz) / lengthSquared,
-    0,
-    1,
-  )
-}
-
-function createSimpleDetourCandidate(
-  start: Vector3Tuple,
-  targetPosition: Vector3Tuple,
-  obstacles: StaticObstacleDefinition[],
-  side: -1 | 1,
-) {
-  const dx = targetPosition[0] - start[0]
-  const dz = targetPosition[2] - start[2]
-  const length = Math.hypot(dx, dz)
-
-  if (length <= 0.000001) return undefined
-
-  const directionX = dx / length
-  const directionZ = dz / length
-  const normalX = -directionZ * side
-  const normalZ = directionX * side
-  const points: Vector3Tuple[] = [start]
-
-  obstacles.forEach((obstacle, index) => {
-    const clearance = getNavigationSafetyRadius(obstacle) + simpleDetourPadding
-    const entry = index === 0
-      ? [
-        start[0] + normalX * clearance,
-        0,
-        start[2] + normalZ * clearance,
-      ] as Vector3Tuple
-      : [
-        obstacle.position[0] - directionX * clearance + normalX * clearance,
-        0,
-        obstacle.position[2] - directionZ * clearance + normalZ * clearance,
-      ] as Vector3Tuple
-    const exit: Vector3Tuple = [
-      obstacle.position[0] + directionX * clearance + normalX * clearance,
-      0,
-      obstacle.position[2] + directionZ * clearance + normalZ * clearance,
-    ]
-
-    points.push(entry, exit)
-  })
-
-  points.push(targetPosition)
-  const path = compactPath(points)
-
-  if (!path.every((position) => isPointWithinNavigableMap(position))) return undefined
-  return pathClearsStaticObstacles(path) ? path : undefined
-}
-
-function createSimpleReroutePath(start: Vector3Tuple, targetPosition: Vector3Tuple) {
+function createSafeReroutePath(start: Vector3Tuple, targetPosition: Vector3Tuple) {
   const directPath = createDirectPath(start, targetPosition)
 
   if (pathClearsStaticObstacles(directPath)) return directPath
 
-  const blockingObstacles = staticObstacleDefinitions
-    .filter((obstacle) => !pathClearsObstacle(directPath, obstacle))
-    .sort((left, right) => (
-      segmentProgress(left.position, start, targetPosition)
-      - segmentProgress(right.position, start, targetPosition)
-    ))
-  const candidates = ([-1, 1] as const)
-    .map((side) => createSimpleDetourCandidate(start, targetPosition, blockingObstacles, side))
-    .filter((path): path is Vector3Tuple[] => Boolean(path))
-    .sort((left, right) => pathDistance(left) - pathDistance(right))
+  const candidatePoints = staticObstacleDefinitions.flatMap((obstacle) => {
+    const radius = getNavigationSafetyRadius(obstacle) + rerouteWaypointPadding
 
-  return candidates[0]
+    return Array.from({ length: rerouteWaypointCount }, (_, index) => {
+      const angle = index / rerouteWaypointCount * Math.PI * 2
+
+      return [
+        round(obstacle.position[0] + Math.cos(angle) * radius, 3),
+        0,
+        round(obstacle.position[2] + Math.sin(angle) * radius, 3),
+      ] as Vector3Tuple
+    })
+  }).filter((position) => (
+    isPointWithinNavigableMap(position)
+    && staticObstacleDefinitions.every((obstacle) => !isPositionInsideObstacleEnvelope(position, obstacle))
+  ))
+  const nodes = [start, targetPosition, ...candidatePoints]
+  const distances = nodes.map(() => Number.POSITIVE_INFINITY)
+  const previous = nodes.map(() => -1)
+  const visited = nodes.map(() => false)
+  distances[0] = 0
+
+  for (let iteration = 0; iteration < nodes.length; iteration += 1) {
+    let current = -1
+
+    for (let index = 0; index < nodes.length; index += 1) {
+      if (visited[index]) continue
+      if (current === -1 || distances[index] < distances[current]) current = index
+    }
+
+    if (current === -1 || !Number.isFinite(distances[current])) break
+    if (current === 1) break
+    visited[current] = true
+
+    for (let next = 0; next < nodes.length; next += 1) {
+      if (visited[next] || next === current) continue
+      if (!pathClearsStaticObstacles([nodes[current], nodes[next]])) continue
+
+      const nextDistance = distances[current] + distanceBetween(nodes[current], nodes[next])
+      if (nextDistance >= distances[next]) continue
+
+      distances[next] = nextDistance
+      previous[next] = current
+    }
+  }
+
+  if (!Number.isFinite(distances[1])) return undefined
+
+  const path: Vector3Tuple[] = []
+  for (let current = 1; current !== -1; current = previous[current]) {
+    path.unshift(nodes[current])
+  }
+
+  return compactPath(path)
 }
 
 function createWaypoints(robot: ConsoleRobot, path: Vector3Tuple[]): RobotWaypoint[] {
@@ -821,9 +803,12 @@ export class MockRobotRuntime {
 
     const target = robot.currentTask?.target ?? 'Point A'
     const targetPosition = getTargetPosition(target, robot.currentTask?.targetPosition)
-    const nextPath = path ?? createSimpleReroutePath(robot.position, targetPosition)
+    const nextPath = path ?? createSafeReroutePath(robot.position, targetPosition)
 
-    if (!nextPath) return makeResult(false, 'No simple reroute path found')
+    if (!nextPath) return makeResult(false, 'No safe reroute path found')
+    if (!nextPath.every((position) => isPointWithinNavigableMap(position))) {
+      return makeResult(false, 'Reroute path outside navigable map')
+    }
     if (!pathClearsStaticObstacles(nextPath)) {
       return makeResult(false, 'Reroute path still intersects obstacle envelope')
     }
