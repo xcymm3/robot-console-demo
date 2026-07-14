@@ -73,7 +73,7 @@ export const obstaclePositions: Record<string, Vector3Tuple> = {
   'Point A': [2.55, 0.24, 1],
 }
 
-export const robotSafetyRadius = 0.72
+export const robotSafetyRadius = 0.9
 export const obstacleSafetyRadius = 0.62
 export const mapMetersPerSceneUnit = 1
 export const navigationCruiseSpeedMetersPerSecond = 1.35
