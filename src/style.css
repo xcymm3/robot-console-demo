@@ -1299,10 +1299,6 @@ h3 {
   background: #422124;
 }
 
-.safety-decision-dialog__close {
-  flex: 0 0 auto;
-}
-
 .safety-decision-dialog__message {
   margin: 0;
   color: #c8d3d9;
@@ -1362,19 +1358,12 @@ h3 {
   cursor: pointer;
 }
 
-.safety-decision-dialog__hold {
-  border-color: #6a562b !important;
-  color: #ffe2a6 !important;
-  background: #342918;
-}
-
 .safety-decision-dialog__reroute {
   border-color: #327268 !important;
   color: #e8fffb !important;
   background: #17423b;
 }
 
-.safety-decision-dialog__hold:hover:not(:disabled),
 .safety-decision-dialog__reroute:hover:not(:disabled) {
   border-color: #6fcfc3 !important;
   background: #223138;
@@ -1383,22 +1372,6 @@ h3 {
 .safety-decision-dialog__actions button:disabled {
   cursor: not-allowed;
   opacity: 0.46;
-}
-
-.safety-decision-dialog__later {
-  justify-self: center;
-  border: 0;
-  padding: 3px;
-  color: #aab8c0;
-  background: transparent;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.safety-decision-dialog__later:hover {
-  color: #f0f4f6;
-  text-decoration: underline;
 }
 
 @media (max-width: 1180px) {
@@ -1827,7 +1800,7 @@ h3 {
   display: flex;
   min-height: 58px;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 12px;
   border: 1px solid #2d383e;
   border-radius: 8px;
@@ -1835,8 +1808,7 @@ h3 {
   background: #151b1f;
 }
 
-.control-command-rail__models,
-.control-command-rail__controls {
+.control-command-rail__models {
   display: flex;
   align-items: center;
   gap: 6px;

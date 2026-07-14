@@ -11,9 +11,7 @@ import {
   MapPin,
   MoreHorizontal,
   Navigation,
-  Pause,
   PackageCheck,
-  Play,
   Radio,
   RotateCcw,
   Route,
@@ -290,8 +288,6 @@ const {
   connectTelemetry,
   disconnectTelemetry,
   dispatchTask,
-  pauseTask,
-  resumeTask,
   returnToDock,
   resetTask,
   reroutePath,
@@ -322,7 +318,6 @@ const commandFeedback = ref<CommandFeedback>({
   message: '',
 })
 const obstacleDecisionOpen = ref(false)
-const dismissedObstacleDecisionKey = ref('')
 const mapGroundPlane = new Plane(new Vector3(0, 1, 0), 0)
 const mapGroundPoint = new Vector3()
 const mapPointer = new Vector2()
@@ -353,7 +348,6 @@ watch(
     selectedObstacleId.value = ''
     commandFeedback.value = { state: 'idle', message: '' }
     obstacleDecisionOpen.value = false
-    dismissedObstacleDecisionKey.value = ''
     pendingMapTarget.value = undefined
     targetConfirmationOpen.value = false
     commandMenuOpen.value = false
@@ -422,15 +416,6 @@ const canControlSelectedRobot = computed(() => (
   connectionState.value === 'live' && selectedRobot.value.status !== 'offline'
 ))
 
-const canPauseTask = computed(() => (
-  canControlSelectedRobot.value
-  && ['moving', 'rerouting'].includes(selectedRobot.value.runState)
-))
-
-const canResumeTask = computed(() => (
-  canControlSelectedRobot.value && selectedRobot.value.runState === 'paused'
-))
-
 const canRerouteSelectedRobot = computed(() => (
   canControlSelectedRobot.value
   && selectedRobot.value.runState === 'blocked'
@@ -458,14 +443,11 @@ watch(
   (key) => {
     if (!key) {
       obstacleDecisionOpen.value = false
-      dismissedObstacleDecisionKey.value = ''
       return
     }
 
-    if (dismissedObstacleDecisionKey.value !== key) {
-      selectedObstacleId.value = activeObstacleDecision.value?.id ?? ''
-      obstacleDecisionOpen.value = true
-    }
+    selectedObstacleId.value = activeObstacleDecision.value?.id ?? ''
+    obstacleDecisionOpen.value = true
   },
   { immediate: true },
 )
@@ -851,14 +833,6 @@ function selectVehicleProfile(profileId: VehicleProfileId) {
   selectedPartStatus.value = 'normal'
 }
 
-function handlePauseTask() {
-  applyCommandResult(pauseTask(), 'Task paused')
-}
-
-function handleResumeTask() {
-  applyCommandResult(resumeTask(), 'Task resumed')
-}
-
 function applyCommandResult(result: { ok: boolean, reason?: string }, successMessage: string) {
   commandFeedback.value = result.ok
     ? { state: 'success', message: successMessage }
@@ -877,14 +851,9 @@ function handleAlertReroute() {
   return result.ok
 }
 
-function closeObstacleDecision() {
-  dismissedObstacleDecisionKey.value = obstacleDecisionKey.value
-  obstacleDecisionOpen.value = false
-}
-
 function handleObstacleDecisionReroute() {
   if (handleAlertReroute()) {
-    closeObstacleDecision()
+    obstacleDecisionOpen.value = false
   }
 }
 
@@ -895,7 +864,6 @@ function selectObstacle(alertId: string) {
   activeSheet.value = 'obstacle'
 
   if (activeObstacleDecision.value?.id === alertId) {
-    dismissedObstacleDecisionKey.value = ''
     obstacleDecisionOpen.value = true
   }
 }
@@ -1102,26 +1070,6 @@ function getPartTelemetry(partId: string) {
           </button>
         </div>
 
-        <div class="control-command-rail__controls">
-          <button
-            type="button"
-            :disabled="!canPauseTask"
-            :title="t('pauseTask')"
-            :aria-label="t('pauseTask')"
-            @click="handlePauseTask"
-          >
-            <Pause :size="19" />
-          </button>
-          <button
-            type="button"
-            :disabled="!canResumeTask"
-            :title="t('resumeTask')"
-            :aria-label="t('resumeTask')"
-            @click="handleResumeTask"
-          >
-            <Play :size="19" />
-          </button>
-        </div>
       </section>
     </section>
   </main>
@@ -1234,9 +1182,6 @@ function getPartTelemetry(partId: string) {
               <h2>{{ t('safetyDecision') }}</h2>
             </div>
           </div>
-          <button class="icon-button safety-decision-dialog__close" type="button" :title="t('closeDialog')" @click="closeObstacleDecision">
-            <X :size="18" />
-          </button>
         </header>
         <p class="safety-decision-dialog__message">{{ t('safetyDecisionMessage') }}</p>
         <dl class="safety-decision-dialog__details">
@@ -1256,9 +1201,6 @@ function getPartTelemetry(partId: string) {
             <span>{{ t('generateReroute') }}</span>
           </button>
         </div>
-        <button class="safety-decision-dialog__later" type="button" @click="closeObstacleDecision">
-          {{ t('decideLater') }}
-        </button>
       </section>
     </div>
   </Teleport>
