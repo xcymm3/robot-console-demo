@@ -75,6 +75,7 @@ export const obstaclePositions: Record<string, Vector3Tuple> = {
 
 export const robotSafetyRadius = 0.72
 export const obstacleSafetyRadius = 0.62
+export const mapMetersPerSceneUnit = 1
 export const navigationCruiseSpeedMetersPerSecond = 1.35
 
 // The visual grid spans -6 to 6. Reserve a footprint-width inset for the AMR center.

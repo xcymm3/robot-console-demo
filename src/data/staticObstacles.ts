@@ -1,5 +1,5 @@
 import type { Vector3Tuple } from '@xcymm3/tres-insight'
-import { obstaclePositions } from './mapLayout'
+import { mapMetersPerSceneUnit, obstaclePositions } from './mapLayout'
 import type { RobotObstacleAlert } from '../types/robot'
 
 export interface StaticObstacleDefinition {
@@ -56,7 +56,7 @@ function distanceBetween(a: Vector3Tuple, b: Vector3Tuple) {
 }
 
 function formatDistance(robotPosition: Vector3Tuple, obstaclePosition: Vector3Tuple) {
-  return `${round(distanceBetween(robotPosition, obstaclePosition) * 10, 1)} m`
+  return `${round(distanceBetween(robotPosition, obstaclePosition) * mapMetersPerSceneUnit, 1)} m`
 }
 
 export function getStaticObstacleForTarget(target: string) {

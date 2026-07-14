@@ -38,6 +38,7 @@ import MapTargetMarkers from './components/MapTargetMarkers.vue'
 import MapTargetPicker from './components/MapTargetPicker.vue'
 import {
   isPointWithinNavigableMap,
+  mapMetersPerSceneUnit,
   navigationCruiseSpeedMetersPerSecond,
   obstacleSafetyRadius,
   patrolTargets,
@@ -392,7 +393,7 @@ const selectedMapTarget = computed<MapTargetSelection | undefined>(() => {
   const viaPoints = patrolTarget?.viaPoints
   const distanceMeters = getPathDistance(
     createTargetPath(selectedRobot.value.position, position, viaPoints),
-  ) * 10
+  ) * mapMetersPerSceneUnit
 
   return {
     position,

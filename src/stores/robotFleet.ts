@@ -1,6 +1,7 @@
 import { computed, reactive } from 'vue'
 import type { Vector3Tuple } from '@xcymm3/tres-insight'
 import { createInitialFleet } from '../data/initialFleet'
+import { mapMetersPerSceneUnit } from '../data/mapLayout'
 import {
   estimatePathDistance,
   estimateRemainingPathDistance,
@@ -117,8 +118,8 @@ const taskSteps = computed<Array<{ label: string, state: StepState }>>(() => {
 
 const pathPlan = computed(() => {
   const robot = selectedRobot.value
-  const totalDistanceMeters = estimatePathDistance(robot.path) * 10
-  const remainingDistanceMeters = estimateRemainingPathDistance(robot.path, robot.position) * 10
+  const totalDistanceMeters = estimatePathDistance(robot.path) * mapMetersPerSceneUnit
+  const remainingDistanceMeters = estimateRemainingPathDistance(robot.path, robot.position) * mapMetersPerSceneUnit
   const etaSeconds = robot.speed > 0.05 ? Math.ceil(remainingDistanceMeters / robot.speed) : 0
 
   return {

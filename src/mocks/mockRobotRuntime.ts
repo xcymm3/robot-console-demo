@@ -2,6 +2,7 @@ import type { Vector3Tuple } from '@xcymm3/tres-insight'
 import { createInitialFleet } from '../data/initialFleet'
 import {
   isPointWithinNavigableMap,
+  mapMetersPerSceneUnit,
   navigationCruiseSpeedMetersPerSecond,
   obstacleSafetyRadius,
   robotSafetyRadius,
@@ -34,7 +35,7 @@ type MockSocketEvent = { type: 'open' | 'close' }
 const geometryEpsilon = 0.01
 const simpleDetourPadding = 0.4
 const safeStopProgressGap = 0.03
-const regularRouteProgressPerTick = 12
+const simulationTickMilliseconds = 100
 
 export interface DispatchTaskInput {
   type: RobotTaskType
@@ -477,7 +478,7 @@ function updateObstacleDistances(robot: ConsoleRobot) {
 
     return {
       ...alert,
-      distance: `${round(distanceBetween(robot.position, alert.position) * 10, 1)} m`,
+      distance: `${round(distanceBetween(robot.position, alert.position) * mapMetersPerSceneUnit, 1)} m`,
     }
   })
 }
@@ -620,6 +621,7 @@ export class MockRobotRuntime {
   private sequence = 0
   private robots = createRuntimeFleet()
   private routeProgress = new Map<string, number>()
+  private lastSimulationAt?: number
 
   start() {
     if (this.intervalId || this.openTimeoutId) return
@@ -632,7 +634,7 @@ export class MockRobotRuntime {
       this.readyState = 'open'
       this.onopen?.({ type: 'open' })
       this.emitBatch()
-      this.intervalId = window.setInterval(() => this.emitBatch(), 900)
+      this.intervalId = window.setInterval(() => this.emitBatch(), simulationTickMilliseconds)
     }, 350)
   }
 
@@ -648,6 +650,7 @@ export class MockRobotRuntime {
     }
 
     this.readyState = 'closed'
+    this.lastSimulationAt = undefined
     this.onclose?.({ type: 'close' })
   }
 
@@ -838,7 +841,7 @@ export class MockRobotRuntime {
           ...alert,
           level: 'normal',
           label: 'Obstacle outside rerouted path',
-          distance: `${round(distanceBetween(robot.position, alert.position ?? robot.position) * 10, 1)} m`,
+          distance: `${round(distanceBetween(robot.position, alert.position ?? robot.position) * mapMetersPerSceneUnit, 1)} m`,
         }
         : alert
     ))
@@ -852,10 +855,14 @@ export class MockRobotRuntime {
 
   private emitBatch() {
     const at = Date.now()
+    const elapsedSeconds = this.lastSimulationAt === undefined
+      ? 0
+      : Math.max((at - this.lastSimulationAt) / 1000, 0)
+    this.lastSimulationAt = at
     this.sequence += 1
 
     this.robots.forEach((robot) => {
-      this.tickRobot(robot, at)
+      this.tickRobot(robot, at, elapsedSeconds)
       this.emitFrame(robot, at)
     })
   }
@@ -897,14 +904,14 @@ export class MockRobotRuntime {
     this.onmessage?.({ data: JSON.stringify(frame) })
   }
 
-  private tickRobot(robot: ConsoleRobot, at: number) {
-    this.advanceRunState(robot)
+  private tickRobot(robot: ConsoleRobot, at: number, elapsedSeconds: number) {
+    this.advanceRunState(robot, elapsedSeconds)
     this.advanceTelemetry(robot, at)
     normalizeSensors(robot)
     applyHealthStatus(robot)
   }
 
-  private advanceRunState(robot: ConsoleRobot) {
+  private advanceRunState(robot: ConsoleRobot, elapsedSeconds: number) {
     if (robot.runState === 'offline') return
 
     if (robot.runState === 'rerouting') {
@@ -919,7 +926,12 @@ export class MockRobotRuntime {
     const target = robot.currentTask?.target ?? 'Point A'
     const targetPosition = getTargetPosition(target, robot.currentTask?.targetPosition)
     const currentRouteProgress = this.routeProgress.get(robot.id) ?? 0
-    const nextRouteProgress = clamp(currentRouteProgress + regularRouteProgressPerTick, 0, 100)
+    const routeDistanceMeters = pathDistance(robot.path) * mapMetersPerSceneUnit
+    const traveledDistanceMeters = navigationCruiseSpeedMetersPerSecond * elapsedSeconds
+    const progressDelta = routeDistanceMeters > 0
+      ? traveledDistanceMeters / routeDistanceMeters * 100
+      : 100
+    const nextRouteProgress = clamp(currentRouteProgress + progressDelta, 0, 100)
     const nextSample = samplePath(robot.path, nextRouteProgress, robot.heading)
     const detectedObstacle = findSafetyStopOnPath(
       robot.path,
@@ -991,7 +1003,7 @@ export class MockRobotRuntime {
     }
 
     const routeProgress = this.routeProgress.get(robot.id) ?? 0
-    robot.speed = round(navigationCruiseSpeedMetersPerSecond + wave(this.sequence, 0.28) * 0.16, 2)
+    robot.speed = navigationCruiseSpeedMetersPerSecond
     robot.signal = Math.round(clamp(robot.signal + wave(this.sequence, 0.19) * 1.8, 78, 100))
     robot.temperature = round(clamp(robot.temperature + wave(this.sequence, 0.21) * 0.35, 30, 46), 1)
     robot.battery = round(clamp(robot.battery - 0.04, 0, 100), 1)
