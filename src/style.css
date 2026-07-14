@@ -113,8 +113,10 @@ h3 {
 }
 
 .header-device-summary__metric strong {
+  min-width: 5ch;
   color: #edf5f6;
   font-size: 13px;
+  text-align: right;
 }
 
 .header-device-summary__metric strong.is-warning {

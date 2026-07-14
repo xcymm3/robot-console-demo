@@ -56,6 +56,7 @@ import type {
   AlertLevel,
   ObstacleSource,
   RobotObstacleAlert,
+  RobotRunState,
 } from './types/robot'
 
 interface RobotPartClickPayload {
@@ -367,7 +368,7 @@ watch(
 
     return [robot.id, ...robot.position, robot.heading, robot.runState] as const
   },
-  () => syncVisualRobotPose(selectedRobot.value.runState !== 'moving'),
+  () => syncVisualRobotPose(shouldSnapVisualRobotPose(selectedRobot.value.runState)),
   { immediate: true },
 )
 
@@ -673,6 +674,10 @@ function interpolateHeading(from: number, to: number, progress: number) {
   return from + delta * progress
 }
 
+function shouldSnapVisualRobotPose(runState: RobotRunState) {
+  return !['moving', 'arrived', 'returning'].includes(runState)
+}
+
 function animateVisualRobotPose(now: number) {
   const animation = visualPoseAnimation
 
@@ -727,7 +732,10 @@ function syncVisualRobotPose(immediate = false) {
 
   const now = performance.now()
   const distance = distanceBetweenPositions(pose.position, targetPosition)
-  const duration = distance < 0.002 ? 180 : 860
+  const travelDuration = navigationCruiseSpeedMetersPerSecond > 0
+    ? distance * mapMetersPerSceneUnit / navigationCruiseSpeedMetersPerSecond * 1000
+    : 100
+  const duration = Math.min(Math.max(travelDuration, 80), 140)
 
   visualPoseAnimation = {
     startedAt: now,
@@ -998,7 +1006,7 @@ function getPartTelemetry(partId: string) {
       <div class="header-device-summary" :aria-label="t('deviceStatus')">
         <span class="header-device-summary__metric" :title="t('battery')">
           <Battery :size="15" />
-          <strong :class="getBatteryClass(selectedRobot.battery)">{{ selectedRobot.battery }}%</strong>
+          <strong :class="getBatteryClass(selectedRobot.battery)">{{ selectedRobot.battery.toFixed(1) }}%</strong>
         </span>
         <span class="header-device-summary__metric" :title="t('speed')">
           <Gauge :size="15" />

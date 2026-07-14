@@ -906,7 +906,7 @@ export class MockRobotRuntime {
 
   private tickRobot(robot: ConsoleRobot, at: number, elapsedSeconds: number) {
     this.advanceRunState(robot, elapsedSeconds)
-    this.advanceTelemetry(robot, at)
+    this.advanceTelemetry(robot, at, elapsedSeconds)
     normalizeSensors(robot)
     applyHealthStatus(robot)
   }
@@ -974,7 +974,7 @@ export class MockRobotRuntime {
     robot.taskProgress = round(clamp(Math.max(robot.taskProgress, nextRouteProgress), 0, 99), 1)
   }
 
-  private advanceTelemetry(robot: ConsoleRobot, at: number) {
+  private advanceTelemetry(robot: ConsoleRobot, at: number, elapsedSeconds: number) {
     if (robot.runState === 'offline') {
       robot.speed = 0
       robot.signal = 0
@@ -985,7 +985,7 @@ export class MockRobotRuntime {
 
     if (robot.runState === 'idle' || robot.runState === 'arrived') {
       robot.speed = 0
-      robot.signal = Math.round(clamp(robot.signal + wave(this.sequence, 0.16) * 1.2, 82, 100))
+      robot.signal = Math.round(clamp(97 + wave(this.sequence, 0.045) * 1.2, 94, 100))
       robot.temperature = round(clamp(robot.temperature - 0.04, 30, 42), 1)
       robot.lastSeen = 'Live'
       robot.waypoints = createWaypoints(robot, robot.path)
@@ -994,9 +994,9 @@ export class MockRobotRuntime {
 
     if (robot.runState === 'paused' || robot.runState === 'blocked' || robot.runState === 'rerouting') {
       robot.speed = 0
-      robot.signal = Math.round(clamp(robot.signal + wave(this.sequence, 0.2) * 2, 72, 100))
+      robot.signal = Math.round(clamp(94 + wave(this.sequence, 0.06) * 1.5, 90, 98))
       robot.temperature = round(clamp(robot.temperature + 0.04 + wave(this.sequence, 0.2) * 0.25, 31, 48), 1)
-      robot.battery = round(clamp(robot.battery - 0.01, 0, 100), 1)
+      robot.battery = round(clamp(robot.battery - elapsedSeconds * 0.004, 0, 100), 3)
       robot.lastSeen = 'Live'
       robot.waypoints = createWaypoints(robot, robot.path)
       return
@@ -1004,9 +1004,9 @@ export class MockRobotRuntime {
 
     const routeProgress = this.routeProgress.get(robot.id) ?? 0
     robot.speed = navigationCruiseSpeedMetersPerSecond
-    robot.signal = Math.round(clamp(robot.signal + wave(this.sequence, 0.19) * 1.8, 78, 100))
+    robot.signal = Math.round(clamp(95 + wave(this.sequence, 0.055) * 1.5, 91, 99))
     robot.temperature = round(clamp(robot.temperature + wave(this.sequence, 0.21) * 0.35, 30, 46), 1)
-    robot.battery = round(clamp(robot.battery - 0.04, 0, 100), 1)
+    robot.battery = round(clamp(robot.battery - elapsedSeconds * 0.02, 0, 100), 3)
     const sample = samplePath(robot.path, routeProgress, robot.heading)
     robot.position = sample.position
     robot.heading = sample.heading
