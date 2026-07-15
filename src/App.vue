@@ -332,7 +332,7 @@ const mapRaycaster = new Raycaster()
 
 let visualPoseAnimation: PoseAnimation | undefined
 let visualPoseAnimationFrame: number | undefined
-let suppressMapTargetClick = false
+let suppressMapTargetClickUntil = 0
 
 onMounted(() => {
   syncVisualRobotPose(true)
@@ -573,6 +573,13 @@ function formatTargetEta(totalSeconds: number) {
 }
 
 function handleMapTargetSelect(position: Vector3Tuple) {
+  if (
+    distanceBetweenPositions(position, selectedRobot.value.position)
+    <= robotSafetyRadius + 0.2
+  ) {
+    return
+  }
+
   const patrolTarget = findPatrolTarget(position)
   const targetPosition = patrolTarget?.position ?? position
   if (!isPointWithinNavigableMap(targetPosition)) {
@@ -597,7 +604,11 @@ function handleMapTargetSelect(position: Vector3Tuple) {
 }
 
 function handleViewportMapClick(event: MouseEvent) {
-  if (event.button !== 0 || suppressMapTargetClick || targetConfirmationOpen.value) return
+  if (
+    event.button !== 0
+    || performance.now() < suppressMapTargetClickUntil
+    || targetConfirmationOpen.value
+  ) return
 
   const root = event.currentTarget
   const camera = robotViewportRef.value?.camera
@@ -623,10 +634,7 @@ function handleViewportMapClick(event: MouseEvent) {
 }
 
 function suppressMapTargetSelection() {
-  suppressMapTargetClick = true
-  queueMicrotask(() => {
-    suppressMapTargetClick = false
-  })
+  suppressMapTargetClickUntil = performance.now() + 250
 }
 
 function cancelMapTargetSelection() {
